@@ -1,6 +1,6 @@
 This build contains the original game's own files, for the private use of the person who owns the game, on their own computer. It must not be shared or published.
 
-# LUMA 3.2.3 – League Utility & Match Assistant
+# LUMA 3.2.4 – League Utility & Match Assistant
 
 Your own helper for League of Legends:
 
@@ -19,6 +19,8 @@ Your own helper for League of Legends:
 - **Deutsch or English**: Einstellungen → "Sprache" switches the whole app at once; champion, item, rune and augment names and the patch notes are reloaded in that language (rank names, drop-downs and combined texts included). Without a saved choice LUMA follows the Windows language. The installer has its own DE/EN switch.
 - **Bigger window that adapts**: opens at 1520 × 940 (never larger than the screen) and remembers its last size; cards, columns and the profile grow with the window.
 - **Quick animations**: things fade in within about 0.2 s, rows follow each other by at most 0.15 s; they also run smoothly while League (or another window) is in front.
+- **Lighter in the background** (3.2.4): pure decoration (pulsing dots, breathing status field) only moves while LUMA is the active window, so LUMA no longer redraws all the time while you play.
+- **Short notifications** (3.2.4): "Runen gesetzt ✓", "Spiel angenommen", auto ban/pick and errors pop up briefly at the bottom right and fade away by themselves. Loading players show shimmering placeholders, and the champion banner slides in.
 - **Larger text**: all text is 12 % larger than before, with the same arrangement. Texts that are too long for their place are written a little smaller first and only then shortened with "…"; a player's level always stays visible and a long name drops its #tag first.
 - **Updates from GitHub**: new versions are published as releases of the private repository `MrLosterino/luma`. LUMA checks it at every start (with this PC's GitHub login) and shows "Update verfügbar" → "Jetzt aktualisieren" → "Neu starten". To publish a new version: raise the version in `Cargo.toml`, then run `github-release.cmd`.
 - **Updates from inside LUMA**: Einstellungen → "Updates" (leave empty for GitHub) also takes a folder (also one shared with friends, e.g. OneDrive or Dropbox), a web address or a file as update source. A newer LUMA shows a bar with "Jetzt aktualisieren", then "Neu starten"; you can also simply drag a newer `LUMA.exe` or `LUMA-Setup.exe` into the window. "Diese Version für andere bereitstellen" puts your LUMA into the shared folder so the others can update from it. Works from 3.2.0 on (older files carry no version mark).

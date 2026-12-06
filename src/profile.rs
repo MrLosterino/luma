@@ -412,10 +412,9 @@ fn lp_chart(ui: &mut Ui, pts: &[LpPoint], h: f32, axes: bool, t: f32, off: i32) 
         p.add(egui::Shape::line(line.clone(), Stroke::new(2.5, col)));
         let end = *line.last().unwrap();
         p.circle_filled(end, 4.0, col);
-        if t >= 1.0 {
+        if t >= 1.0 && super::ambient_decor(ui) {
             let k = (ui.input(|i| i.time) % 1.8 / 1.8) as f32;
             p.circle_stroke(end, 4.0 + k * 7.0, Stroke::new(1.5, alpha(col, ((1.0 - k) * 180.0) as u8)));
-            super::ambient(ui);
         }
     }
     // Datum unten

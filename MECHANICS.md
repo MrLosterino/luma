@@ -125,8 +125,8 @@ Modelled on the functions of Blitz's and OP.GG's profile pages (reference pictur
 - "Aktualisieren" reloads rank, games and mastery in the background. The old statistics stay on screen; the button's arrow turns, a thin bar runs along the profile header, and a green tick shows for 2 s when done. Below the button: when it was last loaded. A failed refresh keeps the old data and writes a line in the log.
 
 ## Version and program file
-- Version 3.2.3 (from `Cargo.toml`); it is shown in the window title ("LUMA 3.2.3 – League Utility & Match Assistant"), in the sidebar, under Einstellungen and in the installer (which reads the same `Cargo.toml`).
-- The program file carries the LUMA symbol and Windows version details (product name LUMA, version 3.2.3, description), written by `build.rs`.
+- Version 3.2.4 (from `Cargo.toml`); it is shown in the window title ("LUMA 3.2.4 – League Utility & Match Assistant"), in the sidebar, under Einstellungen and in the installer (which reads the same `Cargo.toml`).
+- The program file carries the LUMA symbol and Windows version details (product name LUMA, version 3.2.4, description), written by `build.rs`.
 
 ## Updates (from 3.2.0)
 - Every program file from 3.2.0 on carries a version mark in its bytes (`LUMA-BUILD-MARK:<version>;`, `update.rs` BUILD_MARK); the installer carries a second one (`LUMA-SETUP-MARK:<version>;`). LUMA reads a candidate's version from these marks without starting it. Older files (3.1.0 and before) have no mark and are refused with a clear message.
@@ -181,11 +181,18 @@ Modelled on the functions of Blitz's and OP.GG's profile pages (reference pictur
 - "Dein Team" / "Gegner" and the kill count have a gap again ("Dein Team19 Kills" before).
 - Test images: `LUMA_SHOT_SIZE=1274x720` sets the window size, `LUMA_SHOT_PLAYERS=640` scrolls the Live page down to the players and keeps the side panel closed; one demo player has a long Riot ID ("Wolkenkratzer999#5420").
 - Animations are short (person's request: they lagged and took too long): every fade-in lasts at most 0.24 s (0.6 × the old value, at least 0.08 s), and items wait at most 0.15 s for their turn (half the old stagger); counting numbers follow within 0.25 s. Release frame times in the self-test: 0.1–1.4 ms per page.
+- Short notifications (from 3.2.4): every new success or error line of the log ("✓ …" / "✗ …", e.g. rune page, summoner spells, item set, auto ban/pick) and "Spiel automatisch angenommen." also appear as a small card at the bottom right: green tick or red cross, text in the chosen language, a coloured edge. It slides in from the right within 0.28 s, stays about 4.2 s in total and fades out over the last 0.45 s; at most 3 at once (newest at the bottom). Only lines that arrive after the window opened are shown. Values: durations estimated (chosen for readability). Test images show them only with `LUMA_SHOT_TOAST=1` (then, because the demo game is already running, with two example lines "Item-Set …" and "Zauber gesetzt …").
+- Loading players (from 3.2.4): instead of the text "lädt Statistik …" a player row shows two softly shimmering placeholder bars where rank and champion will appear.
+- Champion banner (from 3.2.4): when it first appears, the splash slides in from 36 px to the right and the text rises from 6 px below while fading in (same 0.24 s as other fade-ins).
 - Pages fade and slide in; cards, rows and game cards appear one after another; numbers count up; bars, rings and the LP line grow; hovered cards lift with a shadow; the active menu item has a sliding marker; tabs have a sliding underline; status and connection dots pulse.
 
 ## Performance
 
-- Continuous animations (pulsing dots, the turning status sign, the end of the LP chart) draw at about 30 frames per second (33 ms), also while another window (for example League) is in front. Before, they only ran smoothly while LUMA was focused and stuttered at one frame per second otherwise (person: "die animationen laggen solang man nicht aktiv reingetabet hat"). Only a minimized LUMA stops drawing; then one safety frame per second.
+- Animations that show something is happening (searching for a game, game found, loading bars, the refresh button, shimmering placeholders, notifications sliding) draw at about 30 frames per second (33 ms), also while another window (for example League) is in front (person, earlier: "die animationen laggen solang man nicht aktiv reingetabet hat").
+- Pure decoration (from 3.2.4: the pulsing connection dot and status pill, the slow breathing of the idle status field, the pulsing ring at the end of the LP chart) only runs while the LUMA window is active. While League or another window is in front it stands still in a calm position, so it neither stutters nor makes LUMA draw 30 frames per second the whole game. Before 3.2.4 the always-pulsing connection dot kept LUMA drawing at ~30 frames per second all the time, even in game.
+- Self-test check: 10 frames with the window inactive make 0 decoration repaint requests, 10 frames active make 20 (`DECOR_REPAINTS`; result "Zier-Neuzeichnen im Hintergrund/aktiv [0, 20]"). A test line "✓ Selbsttest: Kurzmeldung" shows 1 notification, 6 s later none.
+- Notifications ask for a new frame only while they move; while standing still they wake LUMA once, when they start to fade.
+- Only a minimized LUMA stops drawing; then one safety frame per second.
 - "Heute" card (own account only, shown only when a game was played today, local time):
   - games of today from the own history (`created_ms` on today's local date), oldest first; wins, win rate, KDA (kills+assists)/deaths, minutes played;
   - LP: newest Solo/Duo LP point of today minus the last point before today (or the first of today), and only when at least one game today was Solo/Duo (queue 420); rank changes count, because the score is 400 per tier + 100 per division + LP;

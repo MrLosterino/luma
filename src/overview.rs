@@ -90,7 +90,7 @@ impl App {
         let tex = if splash_id.is_empty() { None } else { self.icons.get(&format!("splash_{}", b.champion), Some(ddragon::champion_splash_url(&splash_id))) };
         if let Some(tex) = tex {
             let img = tex.resolution_vec2();
-            let area = Rect::from_min_max(pos2(rect.left() + rect.width() * 0.32, rect.top()), rect.max);
+            let area = Rect::from_min_max(pos2(rect.left() + rect.width() * 0.32, rect.top()), rect.max).translate(vec2((1.0 - t) * 36.0, 0.0));
             // Bildausschnitt mit dem Seitenverhältnis des Bereichs (Gesichter sitzen meist im oberen Drittel)
             let (aw, ah) = (area.width(), area.height());
             let scale = (aw / img.x).max(ah / img.y);
@@ -115,7 +115,7 @@ impl App {
         p.rect_filled(Rect::from_min_size(rect.min, vec2(4.0, h)), CornerRadius { nw: 14, sw: 14, ne: 0, se: 0 }, alpha(ACCENT, (255.0 * t) as u8));
         p.rect_stroke(rect, rad, Stroke::new(1.0, Color32::from_rgb(0x23, 0x2a, 0x3a)), egui::StrokeKind::Inside);
 
-        let inner = rect.shrink2(vec2(18.0, 14.0));
+        let inner = rect.shrink2(vec2(18.0, 14.0)).translate(vec2(0.0, (1.0 - t) * 6.0));
         let mut c = ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(Layout::left_to_right(Align::Center)));
         c.multiply_opacity(t);
         let icon = self.champ_icon(&mut c, b.champion, 64.0);

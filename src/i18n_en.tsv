@@ -539,3 +539,6 @@ GitHub: in {} liegt keine LUMA.exe oder LUMA-Setup.exe	GitHub: {} has no LUMA.ex
 GitHub: Datei ohne Kennung	GitHub: file without id
 GitHub: Umleitung ohne Ziel	GitHub: redirect without target
 Laden fehlgeschlagen: HTTP {}	Download failed: HTTP {}
+Auto-{}: {} gebannt	Auto-{}: {} banned
+Auto-{}: {} festgelegt	Auto-{}: {} locked in
+Selbsttest: Kurzmeldung	Self-test: notification

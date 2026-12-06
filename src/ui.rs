@@ -113,7 +113,22 @@ pub struct DrawStats {
     pub overview_augments: usize,
     /// Die Übersicht kam vor der ersten Spielerzeile.
     pub overview_first: bool,
+    /// Sichtbare Kurzmeldungen unten rechts.
+    pub toasts: usize,
+    /// Schimmernde Platzhalter (Statistik lädt).
+    pub skeletons: usize,
 }
+
+/// Kurzmeldung unten rechts: seit wann (egui-Zeit), Text, geklappt.
+struct Toast {
+    at: f64,
+    text: String,
+    ok: bool,
+}
+
+/// So lange bleibt eine Kurzmeldung stehen (Sekunden), höchstens so viele auf einmal.
+const TOAST_LIFE: f64 = 4.2;
+const TOAST_MAX: usize = 3;
 
 pub struct Screenshot {
     pub path: PathBuf,
@@ -182,12 +197,16 @@ pub struct App {
     update_since: u64,
     /// Zuletzt nach einem Update von außen (Installer) geschaut
     update_poll: Instant,
+    /// Kurzmeldungen (Runen gesetzt, Spiel angenommen …) und bis wohin das Protokoll gelesen ist.
+    toasts: Vec<Toast>,
+    toast_seen: Instant,
 }
 
 impl App {
     pub fn new(ctx: &egui::Context, shared: Arc<Mutex<Shared>>, tx: Sender<Cmd>, settings: Settings, screenshot: Option<PathBuf>) -> Self {
         setup_style(ctx);
         let settings_auto_launch = settings.auto_launch && !settings.demo;
+        let shot_toasts = screenshot.is_some() && std::env::var("LUMA_SHOT_TOAST").as_deref() == Ok("1");
         Self {
             shared,
             tx,
@@ -225,6 +244,13 @@ impl App {
             update_checked: false,
             update_since: crate::update::now(),
             update_poll: Instant::now(),
+            toasts: Vec::new(),
+            // Prüfbild mit Kurzmeldungen: auch die Meldungen von vor dem Fensterstart zeigen
+            toast_seen: if shot_toasts {
+                Instant::now().checked_sub(std::time::Duration::from_secs(3600)).unwrap_or_else(Instant::now)
+            } else {
+                Instant::now()
+            },
         }
     }
 
@@ -582,9 +608,97 @@ impl App {
                 });
             });
 
+        self.draw_toasts(&ctx, &s, now);
         self.screenshot_step(&ctx, &s);
         if self.close.load(Ordering::SeqCst) {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
+    }
+
+    /// Neue Erfolgs- und Fehlermeldungen aus dem Protokoll als kleine Karten unten rechts:
+    /// gleiten von rechts herein und blenden nach gut 4 s aus.
+    fn draw_toasts(&mut self, ctx: &egui::Context, s: &Shared, now: f64) {
+        let shot = self.screenshot.is_some();
+        let shot_toasts = shot && std::env::var("LUMA_SHOT_TOAST").as_deref() == Ok("1");
+        let newest = s.log.front().map(|e| e.0);
+        let fresh: Vec<(String, bool)> = s
+            .log
+            .iter()
+            .take_while(|(at, _)| *at > self.toast_seen)
+            .filter_map(|(_, m)| {
+                if let Some(r) = m.strip_prefix("✓ ") {
+                    Some((r.to_string(), true))
+                } else if let Some(r) = m.strip_prefix("✗ ") {
+                    Some((r.to_string(), false))
+                } else if m == "Spiel automatisch angenommen." {
+                    Some((m.clone(), true))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        if let Some(n) = newest {
+            self.toast_seen = self.toast_seen.max(n);
+        }
+        // Prüfbild: das Demo-Spiel läuft dort schon, die Meldungen aus der Champion-Auswahl
+        // fehlen also – zwei Beispiele zeigen, wie sie aussehen.
+        let fresh = if shot_toasts && fresh.is_empty() && self.toasts.is_empty() && self.frame <= 2 {
+            vec![("Item-Set „LUMA Lux“ gesetzt.".to_string(), true), ("Zauber gesetzt: Blitz + Zünden".to_string(), true)]
+        } else {
+            fresh
+        };
+        if !shot || shot_toasts {
+            for (text, ok) in fresh.into_iter().rev() {
+                self.toasts.push(Toast { at: now, text, ok });
+            }
+        }
+        // Prüfbild: Meldungen stehen bleiben lassen
+        let age = |t: &Toast| if shot_toasts { (now - t.at).min(1.0) } else { now - t.at };
+        self.toasts.retain(|t| age(t) < TOAST_LIFE);
+        let extra = self.toasts.len().saturating_sub(TOAST_MAX);
+        self.toasts.drain(..extra);
+        if self.toasts.is_empty() {
+            return;
+        }
+        let screen = ctx.content_rect();
+        let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("luma_toasts")));
+        let mut y = screen.bottom() - 18.0;
+        let mut moving = false;
+        let mut next_change = TOAST_LIFE;
+        for t in self.toasts.iter().rev() {
+            let a = age(t);
+            let slide_in = ease_out((a / 0.28).clamp(0.0, 1.0) as f32);
+            let fade = ((TOAST_LIFE - a) / 0.45).clamp(0.0, 1.0) as f32;
+            if slide_in < 1.0 || fade < 1.0 {
+                moving = true;
+            } else {
+                next_change = next_change.min(TOAST_LIFE - 0.45 - a);
+            }
+            let o = slide_in.min(fade);
+            let col = if t.ok { GOOD } else { LOSS };
+            let galley = p.layout(crate::i18n::tr(&t.text), FontId::proportional(13.0), TEXT.gamma_multiply(o), 300.0);
+            let size = vec2(galley.size().x + 52.0, (galley.size().y + 20.0).max(40.0));
+            let x = screen.right() - 18.0 - size.x + (1.0 - slide_in) * 60.0;
+            let rect = Rect::from_min_size(pos2(x, y - size.y), size);
+            let rad = CornerRadius::same(10);
+            p.add(egui::Shadow { offset: [0, 6], blur: 18, spread: 0, color: Color32::from_black_alpha((110.0 * o) as u8) }.as_shape(rect, rad));
+            p.rect_filled(rect, rad, Color32::from_rgb(0x1b, 0x21, 0x2e).gamma_multiply(o));
+            p.rect_stroke(rect, rad, Stroke::new(1.0, alpha(col, (90.0 * o) as u8)), egui::StrokeKind::Inside);
+            p.rect_filled(Rect::from_min_size(rect.min, vec2(4.0, size.y)), CornerRadius { nw: 10, sw: 10, ne: 0, se: 0 }, col.gamma_multiply(o));
+            let ic = pos2(rect.left() + 24.0, rect.center().y);
+            p.circle_filled(ic, 10.0, alpha(col, (46.0 * o) as u8));
+            p.text(ic, Align2::CENTER_CENTER, if t.ok { "✓" } else { "✗" }, FontId::proportional(13.0), col.gamma_multiply(o));
+            p.galley(pos2(rect.left() + 42.0, rect.center().y - galley.size().y / 2.0), galley, TEXT);
+            y -= size.y + 8.0;
+        }
+        self.drawn.toasts = self.toasts.len();
+        if shot_toasts {
+            return;
+        }
+        if moving {
+            ctx.request_repaint_after(std::time::Duration::from_millis(AMBIENT_MS));
+        } else {
+            ctx.request_repaint_after(std::time::Duration::from_secs_f64(next_change.max(0.02)));
         }
     }
 
@@ -1142,7 +1256,11 @@ impl App {
                     ui.label(rt(ddragon::champion_name(slot.champion)).size(11.5).color(MUTED));
                 }
                 Some(StatsState::Loading) => {
-                    ui.label(rt("lädt Statistik …").size(12.0).color(MUTED));
+                    ui.add_space(3.0);
+                    skeleton(ui, 92.0, 9.0);
+                    ui.add_space(4.0);
+                    skeleton(ui, 64.0, 8.0);
+                    self.drawn.skeletons += 1;
                 }
                 Some(StatsState::Failed(e)) => {
                     ui.add(egui::Label::new(rt(e).size(11.5).color(LOSS)).truncate());
@@ -1949,6 +2067,46 @@ pub fn ambient(ui: &Ui) {
     }
 }
 
+/// Wie oft eine reine Zierde (Puls, Atmen) ein neues Bild angefordert hat (Selbsttest).
+pub static DECOR_REPAINTS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// Reine Zierde (pulsierender Verbindungspunkt, atmendes Statusfeld, Ring am LP-Verlauf):
+/// läuft nur, solange das LUMA-Fenster aktiv ist. Im Hintergrund (z. B. während du
+/// spielst) steht sie still in einer ruhigen Lage (springt also nicht, wenn LUMA ab und zu
+/// neue Daten zeichnet) und LUMA zeichnet nicht dauernd neu – das spart CPU und GPU.
+/// Gibt zurück, ob sie gerade läuft.
+pub fn ambient_decor(ui: &Ui) -> bool {
+    let (focused, minimized) = ui.input(|i| (i.viewport().focused.unwrap_or(i.focused), i.viewport().minimized.unwrap_or(false)));
+    if focused && !minimized {
+        DECOR_REPAINTS.fetch_add(1, Ordering::Relaxed);
+        ui.ctx().request_repaint_after(std::time::Duration::from_millis(AMBIENT_MS));
+        true
+    } else {
+        false
+    }
+}
+
+/// Schimmernder Platzhalter, solange Daten laden.
+fn skeleton(ui: &mut Ui, w: f32, h: f32) {
+    let (r, _) = ui.allocate_exact_size(vec2(w, h), Sense::hover());
+    let p = ui.painter().with_clip_rect(r);
+    p.rect_filled(r, CornerRadius::same((h / 2.0) as u8), alpha(MUTED, 38));
+    let time = ui.input(|i| i.time) as f32;
+    let band = 46.0;
+    let x = r.left() - band + (r.width() + band * 2.0) * ((time * 0.8) % 1.0);
+    let mut m = egui::Mesh::default();
+    let hi = Color32::from_white_alpha(34);
+    for (k, (x0, x1, c0, c1)) in [(x - band, x, Color32::TRANSPARENT, hi), (x, x + band, hi, Color32::TRANSPARENT)].into_iter().enumerate() {
+        let i = (k * 4) as u32;
+        for (pos, c) in [(pos2(x0, r.top()), c0), (pos2(x1, r.top()), c1), (pos2(x1, r.bottom()), c1), (pos2(x0, r.bottom()), c0)] {
+            m.vertices.push(egui::epaint::Vertex { pos, uv: egui::epaint::WHITE_UV, color: c });
+        }
+        m.indices.extend_from_slice(&[i, i + 1, i + 2, i, i + 2, i + 3]);
+    }
+    p.add(m);
+    ambient(ui);
+}
+
 /// Schrift um diesen Faktor größer als egui-Standard (Person: besser lesbar).
 pub const FONT_SCALE: f32 = 1.12;
 
@@ -1976,9 +2134,8 @@ fn collapse_icon(p: &egui::Painter, c: egui::Pos2, collapsed: bool, col: Color32
 fn pulse_dot(ui: &Ui, c: egui::Pos2, color: Color32, live: bool) {
     ui.painter().circle_filled(c, 4.5, color);
     if live {
-        let t = (ui.input(|i| i.time) % 1.6 / 1.6) as f32;
+        let t = if ambient_decor(ui) { (ui.input(|i| i.time) % 1.6 / 1.6) as f32 } else { 0.3 };
         ui.painter().circle_stroke(c, 4.5 + t * 6.0, Stroke::new(1.5, alpha(color, ((1.0 - t) * 200.0) as u8)));
-        ambient(ui);
     }
 }
 
@@ -1996,7 +2153,14 @@ fn autostart_present() -> bool {
 /// Großes Statusfeld mit Farbverlauf; `live` lässt das Zeichen sich drehen und pulsieren
 /// und zeigt einen laufenden Balken (Suche, Spiel gefunden).
 fn hero_ex(ui: &mut Ui, title: &str, sub: &str, color: Color32, live: bool) {
-    let time = ui.input(|i| i.time) as f32;
+    // Suche / Spiel gefunden laufen immer flüssig; das ruhige Atmen nur bei aktivem Fenster
+    let moving = if live {
+        ambient(ui);
+        true
+    } else {
+        ambient_decor(ui)
+    };
+    let time = if moving { ui.input(|i| i.time) as f32 } else { 0.0 };
     let bg = ui.painter().add(egui::Shape::Noop);
     let resp = Frame::NONE.corner_radius(14).inner_margin(Margin::symmetric(22, 20)).show(ui, |ui| {
         ui.set_width(ui.available_width());
@@ -2038,7 +2202,6 @@ fn hero_ex(ui: &mut Ui, title: &str, sub: &str, color: Color32, live: bool) {
         }
     });
     let r = resp.response.rect;
-    ambient(ui);
     // Hintergrund: Karte mit weichem Farbschein von links nach rechts
     let left = alpha(color, 46);
     let right = alpha(color, 0);

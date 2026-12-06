@@ -326,7 +326,7 @@
     {
       "name": "app version",
       "group": "app",
-      "value": "3.2.3",
+      "value": "3.2.4",
       "source": "Cargo.toml (shown in title, sidebar, settings, exe version info)"
     },
     {
@@ -926,7 +926,7 @@
     {
       "name": "version",
       "group": "version",
-      "value": "3.2.3",
+      "value": "3.2.4",
       "source": "Cargo.toml"
     },
     {
@@ -1049,6 +1049,60 @@
       "group": "updates",
       "value": "v3.2.3 found and applied to a temp copy, 6 Dec 2026",
       "source": "shots/update-e2e-github.json"
+    },
+    {
+      "name": "decoration animations only when window active",
+      "group": "performance",
+      "value": true,
+      "source": "ui.rs ambient_decor; self-test hud 'Zier-Neuzeichnen im Hintergrund/aktiv [0, 20]'"
+    },
+    {
+      "name": "decoration repaint requests in 10 inactive frames",
+      "group": "performance",
+      "value": 0,
+      "source": "self-test hud (shots/selftest.json)"
+    },
+    {
+      "name": "notification slide-in seconds",
+      "group": "animations",
+      "value": 0.28,
+      "source": "estimated (ui.rs draw_toasts)"
+    },
+    {
+      "name": "notification lifetime seconds",
+      "group": "animations",
+      "value": 4.2,
+      "source": "estimated (ui.rs TOAST_LIFE)"
+    },
+    {
+      "name": "notification fade-out seconds",
+      "group": "animations",
+      "value": 0.45,
+      "source": "estimated (ui.rs draw_toasts)"
+    },
+    {
+      "name": "notifications at once",
+      "group": "animations",
+      "value": 3,
+      "source": "estimated (ui.rs TOAST_MAX)"
+    },
+    {
+      "name": "notification sources",
+      "group": "animations",
+      "value": "log lines starting with ✓ or ✗, and 'Spiel automatisch angenommen.'",
+      "source": "ui.rs draw_toasts; monitor.rs push_log"
+    },
+    {
+      "name": "banner splash slide-in pixels",
+      "group": "animations",
+      "value": 36,
+      "source": "estimated (overview.rs champion_banner)"
+    },
+    {
+      "name": "loading placeholder",
+      "group": "animations",
+      "value": "two shimmering bars instead of 'lädt Statistik …'",
+      "source": "ui.rs skeleton"
     }
   ]
 }
