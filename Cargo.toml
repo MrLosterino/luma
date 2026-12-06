@@ -1,6 +1,6 @@
 [package]
 name = "luma"
-version = "3.2.4"
+version = "3.2.5"
 edition = "2021"
 description = "LUMA – League Utility & Match Assistant: Auto-Accept, automatische Runen & Items, Mitspieler-Statistiken"
 build = "build.rs"

@@ -555,9 +555,16 @@ impl Updater {
         *self.status.lock().unwrap_or_else(|e| e.into_inner()) = s;
     }
 
-    fn run(&self, repaint: impl Fn() + Send + 'static, job: impl FnOnce() -> Status + Send + 'static) {
-        if matches!(self.get(), Status::Checking | Status::Applying) {
-            return;
+    /// Arbeit im Hintergrund starten; `busy` (Prüfen/Einspielen) wird erst hier gesetzt.
+    /// Bis 3.2.4 setzten die Aufrufer „Prüfen“ schon vorher – dann hielt `run` das für eine
+    /// laufende Prüfung und startete nie: LUMA zeigte für immer „Suche nach Updates …“.
+    fn run(&self, busy: Status, repaint: impl Fn() + Send + 'static, job: impl FnOnce() -> Status + Send + 'static) -> bool {
+        {
+            let mut st = self.status.lock().unwrap_or_else(|e| e.into_inner());
+            if matches!(*st, Status::Checking | Status::Applying) {
+                return false;
+            }
+            *st = busy;
         }
         let me = self.clone();
         std::thread::spawn(move || {
@@ -565,23 +572,21 @@ impl Updater {
             me.set(s);
             repaint();
         });
+        true
     }
 
     /// Quelle (Ordner, Adresse oder Datei) prüfen.
     pub fn check(&self, source: String, repaint: impl Fn() + Send + 'static) {
-        self.set(Status::Checking);
-        self.run(repaint, move || found(check_source(&source)));
+        self.run(Status::Checking, repaint, move || found(check_source(&source)));
     }
 
     /// Eine ins Fenster gezogene Datei prüfen.
     pub fn check_file(&self, path: PathBuf, repaint: impl Fn() + Send + 'static) {
-        self.set(Status::Checking);
-        self.run(repaint, move || found(inspect(&path)));
+        self.run(Status::Checking, repaint, move || found(inspect(&path)));
     }
 
     pub fn apply(&self, c: Candidate, repaint: impl Fn() + Send + 'static) {
-        self.set(Status::Applying);
-        self.run(repaint, move || match apply(&c) {
+        self.run(Status::Applying, repaint, move || match apply(&c) {
             Ok(p) => Status::Ready(p, c.version.clone()),
             Err(e) => Status::Failed(e),
         });
@@ -637,13 +642,28 @@ pub fn self_check(dir: &Path) -> (bool, String) {
     // Vom Installer hinterlegte Update-Quelle: wird gelesen und danach entfernt
     let _ = std::fs::write(dir.join("update-source.txt"), "  D:\\LUMA-Updates \r\n");
     let from_setup = take_installer_source(dir).as_deref() == Some("D:\\LUMA-Updates") && !dir.join("update-source.txt").exists() && take_installer_source(dir).is_none();
+    // Wie der Knopf „Jetzt prüfen“ und eine ins Fenster gezogene Datei: im Hintergrund prüfen
+    // und das Ergebnis abwarten (bis 3.2.4 blieb es für immer bei „Suche nach Updates …“).
+    let wait = |u: &Updater| {
+        let start = std::time::Instant::now();
+        while matches!(u.get(), Status::Checking) && start.elapsed() < std::time::Duration::from_secs(10) {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        u.get()
+    };
+    let u = Updater::default();
+    u.check(src.display().to_string(), || {});
+    let button = matches!(wait(&u), Status::Found(c) if c.version == "9.9.9");
+    let u2 = Updater::default();
+    u2.check_file(src.join("LUMA.exe"), || {});
+    let dropped = matches!(wait(&u2), Status::Found(c) if c.version == "9.9.9");
     let _ = std::fs::remove_dir_all(dir);
     let gh = github_repo(&effective_source("")).as_deref() == Some(GITHUB_REPO)
         && github_repo("https://github.com/a-b/c.d/releases/latest").as_deref() == Some("a-b/c.d")
         && github_repo(r"D:\LUMA-Updates").is_none()
         && github_repo("https://example.com/LUMA.exe").is_none();
-    let ok = own.as_deref() == Some(VERSION) && picked == ("9.9.9".to_string(), false) && setup_seen && rejected && replaced && old_kept && newer && from_setup && gh;
-    (ok, format!("eigene Marke {own:?}, aus Ordner gewählt {picked:?}, Installer erkannt {setup_seen}, Fremddatei abgelehnt {rejected}, ersetzt {replaced}, alte zur Seite {old_kept}, Versionsvergleich {newer}, Quelle vom Installer {from_setup}, GitHub-Quelle {gh}"))
+    let ok = own.as_deref() == Some(VERSION) && picked == ("9.9.9".to_string(), false) && setup_seen && rejected && replaced && old_kept && newer && from_setup && gh && button && dropped;
+    (ok, format!("eigene Marke {own:?}, aus Ordner gewählt {picked:?}, Installer erkannt {setup_seen}, Fremddatei abgelehnt {rejected}, ersetzt {replaced}, alte zur Seite {old_kept}, Versionsvergleich {newer}, Quelle vom Installer {from_setup}, GitHub-Quelle {gh}, Knopf „Jetzt prüfen“ findet es {button}, gezogene Datei erkannt {dropped}"))
 }
 
 #[cfg(test)]

@@ -326,7 +326,7 @@
     {
       "name": "app version",
       "group": "app",
-      "value": "3.2.4",
+      "value": "3.2.5",
       "source": "Cargo.toml (shown in title, sidebar, settings, exe version info)"
     },
     {
@@ -926,7 +926,7 @@
     {
       "name": "version",
       "group": "version",
-      "value": "3.2.4",
+      "value": "3.2.5",
       "source": "Cargo.toml"
     },
     {
@@ -1103,6 +1103,18 @@
       "group": "animations",
       "value": "two shimmering bars instead of 'lädt Statistik …'",
       "source": "ui.rs skeleton"
+    },
+    {
+      "name": "in-app update check works from version",
+      "group": "updates",
+      "value": "3.2.5",
+      "source": "update.rs Updater::run; self-test act 'Knopf „Jetzt prüfen“ findet es true'"
+    },
+    {
+      "name": "in-app update check in 3.2.0-3.2.4",
+      "group": "updates",
+      "value": "never started (stayed on 'Suche nach Updates …')",
+      "source": "person's screenshot attachments/picture-25.png; update.rs before 3.2.5"
     }
   ]
 }
