@@ -1,0 +1,541 @@
+# Deutsch<TAB>English. {} = Platzhalter (Zahl, Name …), \n = Zeilenumbruch.
+ (Daten aus {})	 (data from {})
+ (ersetzt: „{}“)	 (replaced: "{}")
+ + Community-Server ({} Spiele)	 + community server ({} games)
+ + ähnliche Champions	 + similar champions
+(Client geschlossen)	(client closed)
+(wählt …)	(picking …)
+ARAM: Mayhem – welche Augmente zu deinem Champion passen	ARAM: Mayhem – which augments suit your champion
+Absolute Konzentration	Absolute Focus
+Adaptive Kraft	Adaptive Force
+Aktivität	Activity
+Aktualisieren	Refresh
+Aktualisieren fehlgeschlagen: {}	Refresh failed: {}
+Aktualisiert	Updated
+Aktualisiert: gerade eben	Updated: just now
+Aktualisiert: vor {} Min.	Updated: {} min ago
+Aktualisiert: vor {} Std.	Updated: {} h ago
+Aktuelle Mitspieler	Current players
+Aktuelle Runenseite ersetzen, wenn kein Platz frei ist	Replace the current rune page when no slot is free
+Alle	All
+Alle Augmente ›	All augments ›
+Alle Rollen	All roles
+Alle Spiele	All games
+Alle Warteschlangen. Rollen gibt es nur auf der Kluft der Beschwörer.	All queues. Roles only exist on Summoner's Rift.
+Alle ›	All ›
+Angenommen.	Accepted.
+Angriffstempo	Attack speed
+Annehmen fehlgeschlagen – neuer Versuch …	Accept failed – trying again …
+Antwort unlesbar ({})	Unreadable response ({})
+Arkaner Komet	Arcane Comet
+Art	Kind
+Artefakte	Artifacts
+Assassine	Assassin
+Aufgezeichnet	Recorded
+Augmente	Augments
+Auto-Accept ist an – das Spiel wird sofort angenommen.	Auto-accept is on – the game is accepted right away.
+Auto-Accept ist an – nimmt nach {} s an.	Auto-accept is on – accepts after {} s.
+Auto-Accept ist aus – bitte selbst annehmen.	Auto-accept is off – please accept yourself.
+Auto-Accept ist aus.	Auto-accept is off.
+Auto-{}: {} vorgemerkt	Auto-{}: {} hovered
+Auto-{}: {} vorgemerkt (vorheriger nicht mehr frei)	Auto-{}: {} hovered (previous one no longer free)
+Automatisch bannen	Ban automatically
+Automatisch wählen	Pick automatically
+Autostart: aus	Autostart: off
+Autostart: eingerichtet	Autostart: set up
+Bann	Ban
+Barriere	Barrier
+Bereit	Ready
+Beschwörerzauber mitsetzen	Also set summoner spells
+Beste Augmente	Best augments
+Bevorzugte Rolle	Preferred role
+Bis dahin kannst du selbst umentscheiden – dann lässt LUMA deine Wahl stehen.	Until then you can change your mind – LUMA then keeps your choice.
+Blaues Team	Blue team
+Blitz	Flash
+Blitz (Flash) liegt auf	Put Flash on
+Build: {}	Build: {}
+Champion auch festlegen	Also lock in the champion
+Champion hinzufügen …	Add champion …
+Champion suchen …	Search champion …
+Champion-Leistung	Champion performance
+Champion-Pool	Champion pool
+Champion-Pool ›	Champion pool ›
+Championauswahl	Champion select
+Client hat die Runenseite abgelehnt (HTTP {}){}	The client rejected the rune page (HTTP {}){}
+Community-Server	Community server
+Community-Server (nur lesen)	Community server (read only)
+Dein Build	Your build
+Dein Profil	Your profile
+Dein Team	Your team
+Deine Statistik und die Item-Daten werden aktualisiert.	Your stats and the item data are being refreshed.
+Der League-Client speichert keinen LP-Verlauf. LUMA schreibt deinen Solo/Duo-Rang bei jedem Laden deines Profils mit ({}).	The League client keeps no LP history. LUMA records your Solo/Duo rank every time your profile loads ({}).
+Di	Tue
+Diamant	Diamond
+Die Anzahl wirkt ab dem nächsten Start.	The number applies from the next start.
+Die Liste füllt sich mit jedem Spiel – auch mit den Spielen deiner Mitspieler und gesuchter Spieler.	The list fills with every game – including your teammates' games and players you searched.
+Die stärksten Champions je Modus – aus allen Spielen, die LUMA gesehen hat	The strongest champions per mode – from every game LUMA has seen
+Diese Sitzung: {} Banns, {} Picks	This session: {} bans, {} picks
+Diese Sitzung: {} angenommen · {} Runenseiten · {} Item-Builds · {} Statistiken geladen	This session: {} accepted · {} rune pages · {} item builds · {} stats loaded
+Dieses Spiel konnte der Client nicht liefern.	The client couldn't provide this game.
+Do	Thu
+Donnerhall	Thunderlord
+Dornenpanzer	Thornmail
+Du	You
+Du hast abgelehnt – kein Auto-Accept.	You declined – no auto-accept.
+Einstellungen	Settings
+Einstellungen aus LUMA übernehmen	Import settings from LUMA
+Einstellungen: {}	Settings: {}
+Eisen	Iron
+Elektrisieren	Electrocute
+Embleme	Emblems
+Empfohlen-Seite im Shop	Recommended page in the shop
+Entfernen	Remove
+Entschlossenheit	Resolve
+Entzünden	Ignite
+Erlösung	Redemption
+Erneut versuchen	Try again
+Erschöpfung	Exhaust
+Erster freie Champion der Liste. Nie, was ein Mitspieler vorgemerkt hat.	First free champion on the list. Never what a teammate has hovered.
+Erstes Spiel auf dem Champion?	First game on this champion?
+Festlegen nach	Lock in after
+Fr	Fri
+Funkenflug	Scorch
+Fähigkeitstempo	Ability haste
+Für diesen Champion gibt es noch keine Augment-Daten.	There's no augment data for this champion yet.
+Ganzer Verlauf ›	Full history ›
+Gegner	Enemies
+Geist	Ghost
+Geistesgegenwart	Presence of Mind
+Geschmack von Blut	Taste of Blood
+Gesetzt wird, sobald dein Champion feststeht (nicht beim Hovern). Andere Runenseiten und Item-Sets bleiben unberührt.	Applied once your champion is locked in (not while hovering). Other rune pages and item sets stay untouched.
+Gestern	Yesterday
+Gnadenstoß	Coup de Grace
+Großmeister	Grandmaster
+HEUTE	TODAY
+Heilen	Heal
+Heiltrank	Health Potion
+Herausforderer	Challenger
+Herrschaft	Domination
+Heute	Today
+Höchster Stand	Peak
+Im Browser öffnen ↗	Open in browser ↗
+Im Spiel	In game
+In der Lobby	In the lobby
+Ist hier niemand frei, nimmt LUMA die Liste „Alle Rollen“.	If none of these is free, LUMA uses the "All roles" list.
+Item-Build automatisch in den Shop schreiben	Write the item build to the shop automatically
+Item-Build konnte nicht geschrieben werden: {}	Couldn't write the item build: {}
+Item-Build „{}“ in den Shop geschrieben.	Item build "{}" written to the shop.
+Item-Set abgelehnt (HTTP {}).	Item set rejected (HTTP {}).
+Item-Set im Client	Item set in the client
+Item-Set „{}“ gesetzt.	Item set "{}" applied.
+Item-Sets konnten nicht gelesen werden.	Couldn't read the item sets.
+Items aus Set {} – Rezepte, Embleme, Artefakte und strahlende Items	Items from set {} – recipes, emblems, artifacts and radiant items
+Items: aus echten Spielen berechnet – {} Builds gespeichert (deine Spiele, die letzten Spiele aller Mitspieler und deine LUMA-Daten).	Items: computed from real games – {} builds stored (your games, the recent games of all players and your LUMA data).
+Je nach Spiel	Depends on the game
+Jetzt setzen	Apply now
+Kein Text gefunden	No text found
+Kein freier Runenseiten-Platz – in den Einstellungen „Aktuelle Seite ersetzen“ erlauben.	No free rune page slot – allow "Replace the current page" in the settings.
+Keine Antwort vom Client.	No answer from the client.
+Keine Daten vom Client erhalten	No data received from the client
+Keine Patchnotizen gefunden (Seitenaufbau geändert?)	No patch notes found (page layout changed?)
+Keine Runen-Empfehlung vom Client erhalten.	No rune recommendation received from the client.
+Keine Spiele auf der Kluft	No games on the Rift
+Keine Spiele gefunden.	No games found.
+Keine Spiele in dieser Auswahl.	No games in this selection.
+Keine Statistik: {}	No stats: {}
+Keine Verbindung zum Client.	No connection to the client.
+Keine Verbindung zum League-Client.	No connection to the League client.
+Keine wiederkehrenden Mitspieler in den letzten Spielen.	No recurring teammates in the recent games.
+Kern	Core
+Kern-Build ({}% Siegquote · {} Spiele) – Reihenfolge links → rechts	Core build ({}% win rate · {} games) – order left → right
+Kern-Build = die beliebtesten fertigen Items in Kaufreihenfolge, dazu Stiefel und 3 situative Items (Siegquote als Feinjustierung).	Core build = the most popular finished items in buy order, plus boots and 3 situational items (win rate as a tie-breaker).
+Kill-Bet. {}%	Kill part. {}%
+Kill-Beteiligung {}%	Kill participation {}%
+Kill-Beteiligung …	Kill participation …
+Klinge der Unendlichkeit	Infinity Edge
+Klinge des gestürzten Königs	Blade of the Ruined King
+Kluft (Normal & Ranked)	Rift (Normal & Ranked)
+Kluft der Beschwörer	Summoner's Rift
+Kombinierte Items	Combined items
+Kontrollwächter	Control Ward
+Kosmische Einsicht	Cosmic Insight
+Krakentöter	Kraken Slayer
+Kämpfer	Fighter
+LP-Verlauf	LP history
+LP-Verlauf gibt es nur für dein eigenes Konto.	LP history is only available for your own account.
+LUMA bannt und wählt für dich, sobald du in der Championauswahl dran bist	LUMA bans and picks for you as soon as it's your turn in champion select
+LUMA mit dem League-Client automatisch öffnen und schließen	Open and close LUMA together with the League client
+Lade Augment-Namen …	Loading augment names …
+Lade Patchnotizen …	Loading patch notes …
+Lade Statistik von {} …	Loading stats of {} …
+Lade TFT-Daten …	Loading TFT data …
+Lade das ganze Spiel …	Loading the full game …
+Lade gemeinsame Spiele … {}/{}	Loading shared games … {}/{}
+Lauftempo	Move speed
+League-Client nicht gefunden	League client not found
+League-Ordner: {}	League folder: {}
+Leben	Health
+Leben (skalierend)	Health (scaling)
+Leerenstab	Void Staff
+Legende: Blutlinie	Legend: Bloodline
+Lehnst du selbst ab, wird nie automatisch angenommen.	If you decline yourself, nothing is accepted automatically.
+Leiste ausklappen (Strg+B)	Expand sidebar (Ctrl+B)
+Leiste einklappen (Strg+B)	Collapse sidebar (Ctrl+B)
+Letzte Spiele	Recent games
+Letzte {} Spiele	Last {} games
+Letzte Änderungen	Latest changes
+Läuft gerade sehr gut	Going very well right now
+LÄUFT	ON A ROLL
+Läuterung	Cleanse
+MEIN PROFIL	MY PROFILE
+Magier	Mage
+Magieresistenz	Magic resist
+Markieren	Mark
+Mastery {} · {}k	Mastery {} · {}k
+Mehr Schaden.	More damage.
+Mein Profil	My profile
+Meine Seite	My page
+Meistens {} – {}% der Spiele	Mostly {} – {}% of games
+Meister	Master
+Meistgespielt (letzte Spiele)	Most played (recent games)
+Meta-Seiten einklappen	Collapse meta pages
+Meta-Seiten: Tier-Liste, Augmente, TFT-Items, News	Meta pages: tier list, augments, TFT items, news
+Mi	Wed
+Mit League verbunden	Connected to League
+Mit League-Client verbunden.	Connected to the League client.
+Mitspieler	Teammates
+Mo	Mon
+Name#TAG (ohne #TAG: #{})	Name#TAG (without #TAG: #{})
+Namen bis zum Spielstart verborgen.	Names hidden until the game starts.
+Nicht verbunden	Not connected
+Niederlage	Defeat
+Noch kein Verlauf – er wächst mit jedem Spiel.	No history yet – it grows with every game.
+Noch keine Ereignisse.	No events yet.
+Noch keine Item-Daten für diesen Champion.	No item data for this champion yet.
+Noch keine Item-Daten für {} – das Spiel zeigt seine eigene Empfehlung.	No item data for {} yet – the game shows its own recommendation.
+Noch keine Mayhem-Spiele mit Augmenten gesehen.	No Mayhem games with augments seen yet.
+Noch keine Spiele.	No games yet.
+Noch leer – unten einen Champion hinzufügen.	Still empty – add a champion below.
+Noch nicht platziert	Not placed yet
+Noch zu wenige Spiele in diesem Modus.	Too few games in this mode yet.
+Noch {} LP bis {}	{} LP to {}
+Nur Spiele als {} auf der Kluft.	Only games as {} on the Rift.
+Ohne Rang	Unranked
+Patchnotizen von leagueoflegends.com	Patch notes from leagueoflegends.com
+Phase: {} → {}	Phase: {} → {}
+Platin	Platinum
+Prismatisch	Prismatic
+Profil	Profile
+Programm: {}	Program: {}
+Protokoll	Log
+Präzision	Precision
+Rang, Spiele und Mastery neu vom Client laden	Reload rank, games and mastery from the client
+Rang-Verlauf Solo/Duo	Rank history Solo/Duo
+Rangliste	Ranked
+Reconnect erforderlich	Reconnect needed
+Rezepte	Recipes
+Riot-Empfehlung	Riot recommendation
+Rotes Team	Red team
+Runen	Runes
+Runen & Items	Runes & items
+Runen & Zauber: Riots eigene Empfehlung für Champion, Rolle und Karte – direkt aus dem Client, immer zum aktuellen Patch.	Runes & spells: Riot's own recommendation for champion, role and map – straight from the client, always for the current patch.
+Runen, Zauber & Items	Runes, spells & items
+Runen: keine Empfehlung erhalten	Runes: no recommendation received
+Runenseite automatisch setzen	Apply the rune page automatically
+Runenseite „{}“ gesetzt{}.	Rune page "{}" applied{}.
+Runenseiten konnten nicht gelesen werden.	Couldn't read the rune pages.
+Rüstung	Armor
+SPIELER-STATISTIK	PLAYER STATS
+SPIELERPROFIL	PLAYER PROFILE
+Sa	Sat
+Schaden: 40 → 50	Damage: 40 → 50
+Schließen	Close
+Schütze	Marksman
+Seite nicht erreichbar ({})	Page not reachable ({})
+Seite ohne Daten	Page without data
+Serie	Streak
+Sieg	Victory
+Siegquote	Win rate
+Silber	Silver
+Situativ	Situational
+Smaragd	Emerald
+So	Sun
+So entsteht dein Build	How your build is made
+Sobald dein Champion feststeht, erscheinen hier Runen, Zauber und Items.	Once your champion is locked in, runes, spells and items appear here.
+Sonstige	Other
+Spiel	Game
+Spiel annehmen	Accept game
+Spiel automatisch angenommen ✓	Game accepted automatically ✓
+Spiel automatisch angenommen.	Game accepted automatically.
+Spiel gefunden!	Game found!
+Spiel startet …	Game starting …
+Spiel wurde selbst abgelehnt – kein Auto-Accept.	Game declined by you – no auto-accept.
+Spiele	Games
+Spiele automatisch annehmen	Accept games automatically
+Spiele pro Spieler	Games per player
+Spielende	End of game
+Spieler nicht gefunden (Client verbunden? Name#TAG richtig?)	Player not found (client connected? Name#TAG correct?)
+Spieler suchen	Search player
+Spielstil (Champion-Klassen)	Play style (champion classes)
+Spielverlauf	Match history
+Spielzeit {}:{}	Game time {}:{}
+Start & Verbrauchsgüter	Starter & consumables
+Starte League of Legends. Die App verbindet sich von selbst – kein Login, kein API-Key nötig.	Start League of Legends. The app connects by itself – no login, no API key needed.
+Starte eine Suche – das Spiel wird automatisch angenommen und dein Build gesetzt.	Start a search – the game is accepted automatically and your build applied.
+Starten & Beenden	Start & quit
+Statistik laden	Load stats
+Statistiken aller Mitspieler automatisch laden	Load stats of all players automatically
+Stiefel	Boots
+Strahlend	Radiant
+Stufe {}	Level {}
+Stufe {} · {} % Siegquote · {} Spiele	Tier {} · {} % win rate · {} games
+Stände	Standings
+Suche nach Spiel …	Searching for a game …
+Suche nach einem Spiel …	Searching for a game …
+Suche {} …	Searching {} …
+Suchen	Search
+TFT-Daten konnten nicht geladen werden (Internet?).	Couldn't load TFT data (internet?).
+Taste D	Key D
+Taste F	Key F
+Teleportation	Teleport
+Tiefster Stand	Lowest
+Tier-Liste	Tier list
+Unermüdlicher Jäger	Relentless Hunter
+Ungültige Runenseite	Invalid rune page
+Unterstützer	Support
+Verbinde den League-Client, um deine Statistik zu sehen.	Connect the League client to see your stats.
+Verbindung	Connection
+Verborgen	Hidden
+Versengen	Scorch
+Version {}	Version {}
+Verzögerung (Zeit zum selbst Ablehnen)	Delay (time to decline yourself)
+Veränderung	Change
+Vorschau – wird beim Festlegen gesetzt	Preview – applied when you lock in
+Wann gespielt wird (Ortszeit, letzte {} Spiele)	When games are played (local time, last {} games)
+Warte auf Statistiken …	Waiting for stats …
+Warte auf den League-Client …	Waiting for the League client …
+Was die App für dich macht	What the app does for you
+Weitere Spiele anzeigen ({})	Show more games ({})
+Weniger wichtig	Less important
+Wichtiger	More important
+Wird aktualisiert …	Refreshing …
+Wird angenommen …	Accepting …
+Wird in {} s angenommen …	Accepting in {} s …
+Zahl rechts: geglättete Siegquote in Prozent (wenige Spiele zählen weniger)	Number on the right: smoothed win rate in percent (few games count less)
+Zauber gesetzt: {} + {}	Spells applied: {} + {}
+Zauber konnten nicht gesetzt werden.	Couldn't apply the spells.
+Zauberei	Sorcery
+Zeile × Spalte = kombiniertes Item. Maus darauf zeigt, was es kann.	Row × column = combined item. Hover to see what it does.
+Zerschmettern	Smite
+Zuletzt gesucht:	Recently searched:
+Zuletzt zusammen gespielt	Recently played with
+Zweiter Wind	Second Wind
+Zähigkeit	Tenacity
+abends (18–24 Uhr)	evenings (6 pm–midnight)
+kein eigenes Konto gelesen	own account not read
+keine Spiele auf {}	no games on {}
+lädt Statistik …	loading stats …
+morgens (6–12 Uhr)	mornings (6 am–noon)
+nachmittags (12–18 Uhr)	afternoons (noon–6 pm)
+nachts (0–6 Uhr)	nights (midnight–6 am)
+nicht herstellbar	not craftable
+noch keine Daten	no data yet
+seit {}	since {}
+vor {} Std	{} h ago
+vor {} Tg	{} d ago
+vor {} min	{} min ago
+vor {} s	{} s ago
+wird gleich gesetzt …	applying in a moment …
+{} % · {} Sp.	{} % · {} g.
+{} (nachgereicht)	{} (added later)
+{} CS pro Minute (Kluft)	{} CS per minute (Rift)
+{} Champions mit Daten	{} champions with data
+{} Community-Spiele auf {}	{} community games on {}
+{} Min gespielt	{} min played
+{} Niederl.	{} losses
+{} Niederlagen in Folge	{} losses in a row
+{} Schaden	{} damage
+{} Schaden/Min	{} damage/min
+{} Siege	{} wins
+{} Siege in Folge	{} wins in a row
+{} Spiele	{} games
+{} Spiele auf {}	{} games on {}
+{} Spiele zusammen	{} games together
+{} Spiele · {}	{} games · {}
+{} Spiele · {} Augment-Wahlen · Quelle: {}	{} games · {} augment picks · source: {}
+{} Spiele · {}S {}N	{} games · {}W {}L
+{} Spieler-Spiele aus deinen Daten	{} player games from your data
+{} Std {} Min gespielt	{} h {} min played
+{} eigene Spiele	{} own games
+{} {} Uhr	{} {}:00
+{} {} · {} % Siege	{} {} · {} % wins
+{} {}–{} Uhr: {} Spiele	{} {}–{}: {} games
+{} · {} LP{}\n{} {} Uhr · {}S {}N	{} · {} LP{}\n{} {}:00 · {}W {}L
+{} · Ø {} % Siegquote · ab {} Spielen	{} · avg {} % win rate · from {} games
+{} – Profil öffnen	{} – open profile
+{}% KB	{}% KP
+{}% · {} Sp.	{}% · {} g.
+{}: {} Spiele · {}% Siege	{}: {} games · {}% wins
+{}S {}N (letzte {})	{}W {}L (last {})
+{}S {}N · {} Spiele	{}W {}L · {} games
+{}S {}N	{}W {}L
+{}\n{} Spiele · {}% Siegquote	{}\n{} games · {}% win rate
+{}k Pkt.	{}k pts
+{}{} LP seit {}	{}{} LP since {}
+{}× Champ	{}× champ
+· {} Sp.	· {} g.
+Öffnet LUMA mit League und schließt es 5 s danach.	Opens LUMA with League and closes it 5 s after.
+Ø KDA	Avg KDA
+{} KDA · Ø {}/{}/{}	{} KDA · avg {}/{}/{}
+Übersicht	Overview
+Überwucherung	Overgrowth
+• ARAM: Mayhem: zusätzlich die Statistik deines Community-Servers (nur lesen).	• ARAM: Mayhem: also the stats of your community server (read only).
+⚠ {} Niederlagen in Folge – eine kurze Pause hilft oft mehr als das nächste Spiel.	⚠ {} losses in a row – a short break often helps more than the next game.
+✓  Nimmt gefundene Spiele automatisch an (mit optionaler Verzögerung).	✓  Accepts found games automatically (with an optional delay).
+✓  Setzt in der Championauswahl Runen, Beschwörerzauber und einen Item-Build.	✓  Applies runes, summoner spells and an item build in champion select.
+✓  Zeigt alle Mitspieler mit Rang, Siegquote, KDA und letzten Spielen – hier im Fenster.	✓  Shows every player with rank, win rate, KDA and recent games – right here in the window.
+✓ automatisch gesetzt	✓ applied automatically
+Bronze	Bronze
+Gold	Gold
+Flex	Flex
+Normal Blind	Normal Blind
+Normal Draft	Normal Draft
+Bots	Bots
+Wolkenkratzer	Skyscraper
+Sonnenfeuer-Aegis	Sunfire Aegis
+Zhonyas Stundenglas	Zhonya's Hourglass
+Rabadons Todeshaube	Rabadon's Deathcap
+Ludens Echo	Luden's Companion
+Schattenflamme	Shadowflame
+Stiefel des Zauberers	Sorcerer's Shoes
+Berserkerbeinschienen	Berserker's Greaves
+Stahlkappen	Plated Steelcaps
+Ionische Stiefel der Klarheit	Ionian Boots of Lucidity
+Schwarzes Beil	Black Cleaver
+Totentanz	Death's Dance
+Lord Dominiks Grüße	Lord Dominik's Regards
+Schnellfeuerkanone	Rapid Firecannon
+Randuins Omen	Randuin's Omen
+Medaillon der Solari	Locket of the Iron Solari
+Glühendes Rauchfass	Ardent Censer
+Griff der Unsterblichen	Grasp of the Undying
+Knochenpanzer	Bone Plating
+Transzendenz	Transcendence
+Manafluss-Band	Manaflow Band
+Sternschnuppe	Shooting Star
+Tödliches Tempo	Lethal Tempo
+Blutdürster	Bloodthirster
+Sprache	Language
+Gilt sofort für die ganze App; Champion-, Item- und Runennamen werden in der neuen Sprache nachgeladen.	Applies to the whole app right away; champion, item and rune names are reloaded in the new language.
+DU SPIELST	YOU ARE PLAYING
+Empfohlener Build	Recommended build
+KERN · IN DIESER REIHENFOLGE	CORE · IN THIS ORDER
+DANACH / SITUATIV	THEN / SITUATIONAL
+STIEFEL	BOOTS
+BESCHWÖRERZAUBER	SUMMONER SPELLS
+Runen & Zauber	Runes & spells
+Beste Augmente für	Best augments for
+{} Sp. · {} %	{} g. · {} %
+Dein Team	Your team
+Gegner	Enemies
+{} Kills	{} kills
+Spiel	Game
+Empfehlung für dieses Spiel	Recommendation for this game
+Beste Augmente für {} · ARAM: Mayhem	Best augments for {} · ARAM: Mayhem
+Empfohlener Build · {}	Recommended build · {}
+aktuell	current
+LUMA-Daten	LUMA data
+LUMA-Daten + Community-Server	LUMA data + community server
+{} + Community-Server	{} + community server
+Meistgespielt (letzte Spiele)	Most played (recent games)
+{} + {}	{} + {}
+egal	any
+TFT-Items	TFT items
+{} LP seit {}	{} LP since {}
+{} · {}	{} · {}
+vor {} Std	{} h ago
+vor {} Tg	{} d ago
+vor {} Min	{} min ago
+LUMA entfernen	Remove LUMA
+LUMA wirklich entfernen?	Really remove LUMA?
+Deine Einstellungen und gesammelten Statistiken bleiben erhalten.	Your settings and collected statistics are kept.
+LUMA wurde entfernt.	LUMA has been removed.
+Verknüpfungen und Apps-Eintrag entfernt. Diese Programmdatei liegt nicht im Installationsordner und bleibt:	Shortcuts and Apps entry removed. This program file is not in the install folder and stays:
+Selbstprüfung	Self-check
+LUMA öffnet sich mit League	LUMA opens with League
+LUMA schließt sich mit League	LUMA closes with League
+Auto-Bann/-Pick merkt vor	Auto ban/pick hovers
+Auto-Bann legt fest	Auto ban locks in
+Auto-Pick legt fest	Auto pick locks in
+Mitspieler in der Ranglisten-Auswahl	Teammates in ranked champion select
+Rollen aus Spielen auf der Kluft	Roles from Summoner's Rift games
+LUMA hält bei deinen Spielen fest, ob diese Dinge mit dem echten League-Client geklappt haben (nur Ergebnis und Anzahlen, keine Namen).	LUMA notes during your games whether these things worked with the real League client (only the result and counts, no names).
+noch nicht gesehen – wird beim nächsten passenden Spiel geprüft	not seen yet – checked in the next fitting game
+beim Start des League-Clients geöffnet	opened when the League client started
+{} s nach dem Ende des Clients geschlossen	closed {} s after the client ended
+{}: der Client zeigt den vorgemerkten Champion, die Aktion ist noch offen	{}: the client shows the hovered champion, the action is still open
+{}: Vormerken (PATCH) vom Client abgelehnt	{}: the client refused the hover (PATCH)
+Festlegen (POST complete) vom Client abgelehnt	the client refused the lock-in (POST complete)
+vorgemerkt, dann vom Client festgelegt	hovered, then locked in by the client
+Warteschlange {}: {} von {} Mitspielern mit puuid, {} mit Namen	queue {}: {} of {} teammates with puuid, {} with names
+{} von {} eigenen Spielen auf der Kluft mit Rolle	{} of {} own Summoner's Rift games with a role
+{} · zuletzt fehlgeschlagen: {}	{} · last failed: {}
+Updates	Updates
+Installiert: LUMA {}	Installed: LUMA {}
+Update-Quelle: ein Ordner (z. B. ein mit Freunden geteilter OneDrive-, Dropbox- oder Netzwerk-Ordner), eine Web-Adresse oder eine Datei.	Update source: a folder (e.g. a OneDrive, Dropbox or network folder shared with friends), a web address or a file.
+z. B. D:\LUMA-Updates oder https://…/LUMA.exe	e.g. D:\LUMA-Updates or https://…/LUMA.exe
+Jetzt prüfen	Check now
+Beim Start nach Updates suchen	Look for updates at start
+Oder einfach eine neuere LUMA.exe oder LUMA-Setup.exe ins LUMA-Fenster ziehen.	Or simply drag a newer LUMA.exe or LUMA-Setup.exe into the LUMA window.
+Suche nach Updates …	Looking for updates …
+✓ Du hast die neueste Version (gefunden: {}).	✓ You have the newest version (found: {}).
+Neue Version {} gefunden ({}).	New version {} found ({}).
+Installer	installer
+Programmdatei	program file
+Update wird eingespielt …	Installing the update …
+✓ LUMA {} ist eingespielt – zum Abschließen neu starten.	✓ LUMA {} is installed – restart to finish.
+✗ {}	✗ {}
+✓ {}	✓ {}
+Jetzt aktualisieren	Update now
+Neu starten	Restart
+Diese Version für andere bereitstellen	Provide this version for others
+Legt dieses LUMA als LUMA.exe in den Update-Ordner. Jedes LUMA, das diesen Ordner als Update-Quelle hat, findet es dann.	Puts this LUMA into the update folder as LUMA.exe. Every LUMA that uses this folder as its update source will find it.
+Andere tragen denselben Ordner als Update-Quelle ein.	Others enter the same folder as their update source.
+Update verfügbar: LUMA {} (du hast {})	Update available: LUMA {} (you have {})
+LUMA {} ist eingespielt.	LUMA {} is installed.
+Keine Update-Quelle eingetragen	No update source entered
+Ordner oder Datei nicht gefunden	Folder or file not found
+Ordner nicht lesbar: {}	Folder not readable: {}
+Datei nicht lesbar: {}	File not readable: {}
+Datei ist zu groß für ein LUMA-Update	File is too big for a LUMA update
+Keine Windows-Programmdatei	Not a Windows program file
+Keine LUMA-Datei ab Version 3.2.0 (ältere Dateien tragen keine Versionsmarke)	Not a LUMA file from version 3.2.0 on (older files carry no version mark)
+Im Ordner liegt keine LUMA.exe oder LUMA-Setup.exe ab Version 3.2.0	The folder has no LUMA.exe or LUMA-Setup.exe from version 3.2.0 on
+Laden fehlgeschlagen: {}	Download failed: {}
+Zwischenspeichern fehlgeschlagen: {}	Saving the download failed: {}
+Installer hat keine Programmdatei abgelegt	The installer did not hand out a program file
+Installer kennt --extract nicht (vor 3.2.0)	The installer does not know --extract (before 3.2.0)
+Neue Programmdatei kann nicht geschrieben werden: {}	Cannot write the new program file: {}
+Neue Programmdatei ist unvollständig	The new program file is incomplete
+Alte Programmdatei lässt sich nicht zur Seite legen: {}	Cannot move the old program file aside: {}
+Neue Programmdatei lässt sich nicht ablegen: {}	Cannot place the new program file: {}
+Die Programmdatei im Update passt nicht zur erwarteten Version	The program file in the update does not match the expected version
+Eigene Programmdatei unbekannt: {}	Own program file unknown: {}
+Die Update-Quelle ist kein Ordner	The update source is not a folder
+Im Ordner liegt schon LUMA {}	The folder already has LUMA {}
+Eigene Programmdatei nicht lesbar: {}	Own program file not readable: {}
+Schreiben fehlgeschlagen: {}	Writing failed: {}
+Ablegen fehlgeschlagen: {}	Placing failed: {}
+LUMA {} liegt jetzt in {}	LUMA {} is now in {}
+STATUSWERTE	STAT SHARDS
+Update-Quelle: leer lassen für GitHub (Standard) – oder ein Ordner (z. B. ein mit Freunden geteilter OneDrive-, Dropbox- oder Netzwerk-Ordner), eine Web-Adresse oder eine Datei.	Update source: leave empty for GitHub (default) – or a folder (e.g. a OneDrive, Dropbox or network folder shared with friends), a web address or a file.
+GitHub (Standard):	GitHub (default):
+GitHub: {} hat noch keine Veröffentlichung	GitHub: {} has no release yet
+GitHub nicht erreichbar: {}	GitHub not reachable: {}
+GitHub: {} nicht gefunden – bei einem privaten Repository auf diesem PC mit GitHub anmelden (gh auth login)	GitHub: {} not found – for a private repository, sign in to GitHub on this PC (gh auth login)
+GitHub-Antwort unlesbar: {}	GitHub answer unreadable: {}
+GitHub: Veröffentlichung ohne Versionsnummer ({})	GitHub: release without a version number ({})
+GitHub: in {} liegt keine LUMA.exe oder LUMA-Setup.exe	GitHub: {} has no LUMA.exe or LUMA-Setup.exe
+GitHub: Datei ohne Kennung	GitHub: file without id
+GitHub: Umleitung ohne Ziel	GitHub: redirect without target
+Laden fehlgeschlagen: HTTP {}	Download failed: HTTP {}

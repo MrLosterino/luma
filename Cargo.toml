@@ -1,0 +1,29 @@
+[package]
+name = "luma"
+version = "3.2.3"
+edition = "2021"
+description = "LUMA – League Utility & Match Assistant: Auto-Accept, automatische Runen & Items, Mitspieler-Statistiken"
+build = "build.rs"
+
+[[bin]]
+name = "luma"
+path = "src/main.rs"
+
+[dependencies]
+eframe = "0.38"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+ureq = { version = "2.12", default-features = false, features = ["native-tls", "json"] }
+native-tls = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[build-dependencies]
+ico = "0.4"
+
+
+[profile.release]
+opt-level = 3
+# kleinere, eigenständige exe zum Weitergeben
+lto = "fat"
+codegen-units = 1
+strip = true

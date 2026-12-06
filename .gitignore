@@ -1,0 +1,9 @@
+# Build-Ausgabe und Pruefbilder bleiben lokal
+/target/
+/installer/target/
+/dist/
+/shots/
+/selftest.json
+*.old-*.exe
+*.tmp
+.env

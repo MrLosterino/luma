@@ -1,0 +1,2297 @@
+//! Die Oberfläche: dunkles Design im Stil von Blitz, Seitenleiste links,
+//! Statusleiste oben, Spielerlisten mit eingebetteten Statistiken.
+
+use crate::ddragon;
+use crate::i18n::tr;
+use crate::icons::Icons;
+use crate::monitor::{self, BuildState, Cmd, GameState, Shared, Slot, StatsState};
+use crate::settings::Settings;
+use crate::stats::{self, PlayerStats, Tone};
+use eframe::egui::{
+    self, pos2, vec2, Align, Align2, Color32, CornerRadius, FontId, Frame, Layout, Margin, Rect, RichText, ScrollArea, Sense, Stroke, Ui,
+};
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::Sender;
+use std::sync::{Arc, Mutex};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
+
+/// Sichtbarer Text in der eingestellten Sprache.
+fn rt(t: impl AsRef<str>) -> RichText {
+    RichText::new(tr(t))
+}
+
+#[path = "profile.rs"]
+mod profile;
+#[path = "pages.rs"]
+mod pages;
+#[path = "overview.rs"]
+mod overview;
+
+// Farben (Blitz-Hülle: Hintergrund #0c0e13, Akzent #ff003d, Text #bbc9e0, gedämpft #7986a3)
+pub const BG: Color32 = Color32::from_rgb(0x0c, 0x0e, 0x13);
+pub const SIDEBAR: Color32 = Color32::from_rgb(0x11, 0x14, 0x1b);
+pub const CARD: Color32 = Color32::from_rgb(0x17, 0x1b, 0x25);
+pub const CARD2: Color32 = Color32::from_rgb(0x20, 0x26, 0x34);
+pub const BORDER: Color32 = Color32::from_rgb(0x34, 0x3f, 0x57);
+pub const TEXT: Color32 = Color32::from_rgb(0xe6, 0xec, 0xf5);
+pub const SUB: Color32 = Color32::from_rgb(0xbb, 0xc9, 0xe0);
+pub const MUTED: Color32 = Color32::from_rgb(0x79, 0x86, 0xa3);
+/// LUMA-Violett (aus dem Programmsymbol, Verlauf #5878ff → #b054f6).
+pub const ACCENT: Color32 = Color32::from_rgb(0x8c, 0x5c, 0xff);
+/// Hellere Variante für Links und Text auf dunklem Grund.
+pub const ACCENT_LIGHT: Color32 = Color32::from_rgb(0xb4, 0x96, 0xff);
+pub const TEAL: Color32 = Color32::from_rgb(0x24, 0xe8, 0xcc);
+pub const WIN: Color32 = Color32::from_rgb(0x3d, 0x9b, 0xff);
+pub const LOSS: Color32 = Color32::from_rgb(0xff, 0x4f, 0x63);
+pub const GOOD: Color32 = Color32::from_rgb(0x34, 0xc7, 0x59);
+pub const GOLD: Color32 = Color32::from_rgb(0xe8, 0xc0, 0x6a);
+
+fn rgb(c: [u8; 3]) -> Color32 {
+    Color32::from_rgb(c[0], c[1], c[2])
+}
+
+fn alpha(c: Color32, a: u8) -> Color32 {
+    Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), a)
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Page {
+    Live,
+    Search,
+    Profile,
+    Build,
+    PickBan,
+    TierList,
+    Augments,
+    Tft,
+    News,
+    Settings,
+    Log,
+}
+
+#[derive(Default, Clone, Debug)]
+pub struct DrawStats {
+    /// Update-Karte in den Einstellungen gezeichnet
+    pub update_card: bool,
+    /// Zeilen der Selbstprüfung (Protokoll-Seite)
+    pub self_check_rows: usize,
+    pub status_bar: bool,
+    pub player_rows: usize,
+    pub rows_with_stats: usize,
+    pub build_card: bool,
+    pub detail: bool,
+    pub ready_check: bool,
+    /// Zeilen der Anzeigetafel eines geöffneten Spiels.
+    pub scoreboard_rows: usize,
+    /// Spielernamen in der Anzeigetafel, die ein Profil öffnen.
+    pub player_links: usize,
+    /// Profilseite gezeichnet, ihre Abschnitte, Spielkarten, Champion-Karten, LP-Diagramm.
+    pub profile: bool,
+    pub profile_sections: usize,
+    pub match_cards: usize,
+    pub pool_cards: usize,
+    pub lp_chart: bool,
+    /// Meta-Seiten: gezeichnet, Champions der Tier-Liste, Augment-Karten, TFT-Items, News-Blöcke, Pick-&-Ban-Listen.
+    pub meta_page: bool,
+    pub tier_rows: usize,
+    pub augment_cards: usize,
+    pub tft_items: usize,
+    pub news_blocks: usize,
+    pub pickban_lists: usize,
+    /// Elemente, die in diesem Bild noch einblenden.
+    pub animating: usize,
+    /// Karte „Heute“ gezeichnet.
+    pub today_card: bool,
+    /// Sichtbare Einträge der Seitenleiste und wie weit sie eingeklappt ist (0..1).
+    pub nav_items: usize,
+    pub nav_collapsed: f32,
+    /// Übersicht (Banner + Build) gezeichnet, ihre Items und Augment-Zeilen.
+    pub overview: bool,
+    pub overview_items: usize,
+    pub overview_augments: usize,
+    /// Die Übersicht kam vor der ersten Spielerzeile.
+    pub overview_first: bool,
+}
+
+pub struct Screenshot {
+    pub path: PathBuf,
+    pub ready_at: Option<Instant>,
+    pub frames: u32,
+    pub requested: bool,
+    pub done: Arc<AtomicBool>,
+}
+
+pub struct App {
+    shared: Arc<Mutex<Shared>>,
+    tx: Sender<Cmd>,
+    pub settings: Settings,
+    icons: Icons,
+    pub page: Page,
+    pub selected: Option<(String, String)>,
+    search_text: String,
+    /// Suchfeld oben in der Seitenleiste.
+    focus_search: bool,
+    /// Spiel, dessen Anzeigetafel aufgeklappt ist.
+    pub open_game: Option<i64>,
+    screenshot: Option<Screenshot>,
+    started: Instant,
+    pub drawn: DrawStats,
+    /// Wird gesetzt, wenn der League-Client geschlossen wurde → Fenster schließen.
+    close: Arc<AtomicBool>,
+    /// Spiegelt die Einstellung "mit League öffnen/schließen" für den Wächter.
+    auto_launch: Arc<AtomicBool>,
+    /// Einblend-Animationen: erstes und letztes Mal gesehen (Sekunden, egui-Zeit).
+    /// Einblend-Animationen: Startzeit (egui-Zeit) und zuletzt gezeichnet in Bild Nr.
+    anim: HashMap<egui::Id, (f64, u64)>,
+    /// Neue Fenstergröße und seit wann (gespeichert, wenn sie 1 s gleich bleibt).
+    pending_size: Option<([f32; 2], Instant)>,
+    /// Laufende Nummer des gezeichneten Bildes.
+    frame: u64,
+    last_page: Page,
+    page_at: f64,
+    last_phase: String,
+    phase_at: f64,
+    /// Zuletzt gezeigter Spieler im Seitenfeld (damit es beim Zuklappen nicht leer ist).
+    detail_shown: Option<(String, String)>,
+    /// Autostart-Eintrag vorhanden.
+    autostart_on: bool,
+    /// Profilseite: Reiter (0 Übersicht, 1 Champion-Pool, 2 LP-Verlauf).
+    pub profile_tab: u8,
+    /// Champion-Pool: Rolle (0 = alle, 1..=5 Top..Support).
+    pool_role: usize,
+    /// Spieler, deren ganze Spiele schon angefordert wurden.
+    details_requested: HashSet<String>,
+    /// Wessen Profil gerade gezeigt wird und wie viele Spiele die Liste zeigt.
+    profile_for: String,
+    profile_games: usize,
+    /// Ausgewertete Profilzahlen; neu berechnet nur, wenn sich Spiele ändern.
+    profile_cache: Option<profile::ProfileCache>,
+    /// Abstand der Ortszeit zu UTC in Minuten.
+    tz_offset: i32,
+    /// Das LUMA-Zeichen als Bild.
+    logo_tex: egui::TextureHandle,
+    /// Zustand der Meta-Seiten (Tier-Liste, Augmente, TFT, News, Pick & Ban).
+    pub meta: pages::MetaUi,
+    /// Updates: Prüfen und Einspielen im Hintergrund.
+    pub updater: crate::update::Updater,
+    /// Update-Quelle beim Start schon geprüft.
+    update_checked: bool,
+    /// Start dieses Fensters (Unix-Sekunden): danach eingespielte Updates melden
+    update_since: u64,
+    /// Zuletzt nach einem Update von außen (Installer) geschaut
+    update_poll: Instant,
+}
+
+impl App {
+    pub fn new(ctx: &egui::Context, shared: Arc<Mutex<Shared>>, tx: Sender<Cmd>, settings: Settings, screenshot: Option<PathBuf>) -> Self {
+        setup_style(ctx);
+        let settings_auto_launch = settings.auto_launch && !settings.demo;
+        Self {
+            shared,
+            tx,
+            settings,
+            icons: Icons::new(ctx.clone()),
+            page: Page::Live,
+            selected: None,
+            search_text: String::new(),
+            focus_search: false,
+            open_game: None,
+            screenshot: screenshot.map(|path| Screenshot { path, ready_at: None, frames: 0, requested: false, done: Arc::new(AtomicBool::new(false)) }),
+            started: Instant::now(),
+            drawn: DrawStats::default(),
+            close: Arc::new(AtomicBool::new(false)),
+            auto_launch: Arc::new(AtomicBool::new(settings_auto_launch)),
+            anim: HashMap::new(),
+            pending_size: None,
+            frame: 0,
+            last_page: Page::Live,
+            page_at: 0.0,
+            last_phase: String::new(),
+            phase_at: -10.0,
+            detail_shown: None,
+            autostart_on: autostart_present(),
+            profile_tab: std::env::var("LUMA_SHOT_TAB").ok().and_then(|t| t.parse().ok()).unwrap_or(0),
+            pool_role: 0,
+            details_requested: HashSet::new(),
+            profile_for: String::new(),
+            profile_games: profile::MATCHES_STEP,
+            profile_cache: None,
+            tz_offset: profile::utc_offset(),
+            logo_tex: ctx.load_texture("luma_logo", egui::ColorImage::from_rgba_unmultiplied([128, 128], &crate::icon_art::rgba(128)), egui::TextureOptions::LINEAR),
+            meta: pages::MetaUi::default(),
+            updater: crate::update::Updater::default(),
+            update_checked: false,
+            update_since: crate::update::now(),
+            update_poll: Instant::now(),
+        }
+    }
+
+    /// Update-Quelle beim Start prüfen (nicht in Testläufen); eine ins Fenster gezogene
+    /// .exe als Update-Datei prüfen.
+    fn update_tick(&mut self, ctx: &egui::Context) {
+        if self.screenshot.is_some() || self.settings.demo {
+            // Prüfbild der Update-Karte: LUMA_SHOT_UPDATE=found
+            if !self.update_checked && std::env::var("LUMA_SHOT_UPDATE").as_deref() == Ok("found") {
+                self.update_checked = true;
+                *self.updater.status.lock().unwrap() = crate::update::Status::Found(crate::update::Candidate {
+                    version: "3.3.0".into(),
+                    file: PathBuf::from(r"D:\LUMA-Updates\LUMA.exe"),
+                    setup: false,
+                    origin: r"D:\LUMA-Updates\LUMA.exe".into(),
+                });
+            }
+            return;
+        }
+        if !self.update_checked {
+            self.update_checked = true;
+            if self.settings.update_auto {
+                let c = ctx.clone();
+                self.updater.check(self.settings.update_source.clone(), move || c.request_repaint());
+            }
+        }
+        // Hat der Installer LUMA erneuert, während dieses Fenster offen ist? Startet er das neue
+        // LUMA gleich selbst, schließt sich dieses Fenster; sonst „Neu starten“ anbieten.
+        if self.update_poll.elapsed() >= std::time::Duration::from_secs(2) {
+            self.update_poll = Instant::now();
+            if let Some(exe) = crate::update::updated_since(self.update_since) {
+                let st = self.updater.get();
+                if !matches!(st, crate::update::Status::Applying | crate::update::Status::Ready(..)) {
+                    if crate::update::restart_requested(self.update_since) {
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                        return;
+                    }
+                    let v = crate::update::file_version(&exe).unwrap_or_default();
+                    *self.updater.status.lock().unwrap() = crate::update::Status::Ready(exe, v);
+                }
+            }
+        }
+        let dropped: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect());
+        if let Some(p) = dropped.into_iter().find(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe"))) {
+            let c = ctx.clone();
+            self.updater.check_file(p, move || c.request_repaint());
+            self.page = Page::Settings;
+        }
+    }
+
+    /// Hinweis oben auf jeder Seite, wenn ein Update bereitliegt oder eingespielt ist.
+    fn update_banner(&mut self, ui: &mut Ui) {
+        let st = self.updater.get();
+        let (text, button) = match &st {
+            crate::update::Status::Found(c) => (format!("Update verfügbar: LUMA {} (du hast {})", c.version, crate::VERSION), "Jetzt aktualisieren"),
+            crate::update::Status::Ready(_, v) => (format!("LUMA {v} ist eingespielt."), "Neu starten"),
+            _ => return,
+        };
+        Frame::NONE.fill(alpha(ACCENT, 34)).stroke(Stroke::new(1.0, alpha(ACCENT, 150))).corner_radius(10).inner_margin(Margin::symmetric(14, 8)).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                ui.label(rt("⬆").size(15.0).color(ACCENT));
+                ui.label(rt(text).size(13.5).color(TEXT));
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if ui.add(egui::Button::new(rt(button).size(13.0).strong().color(Color32::WHITE)).fill(ACCENT).corner_radius(7)).clicked() {
+                        self.update_action(ui.ctx());
+                    }
+                });
+            });
+        });
+        ui.add_space(10.0);
+    }
+
+    /// Knopf "Jetzt aktualisieren" / "Neu starten".
+    fn update_action(&mut self, ctx: &egui::Context) {
+        if self.screenshot.is_some() || self.settings.demo {
+            return;
+        }
+        match self.updater.get() {
+            crate::update::Status::Found(c) => {
+                let cx = ctx.clone();
+                self.updater.apply(c, move || cx.request_repaint());
+            }
+            crate::update::Status::Ready(exe, _) => {
+                crate::update::restart(&exe);
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+            _ => {}
+        }
+    }
+
+    /// Einstellungen → Updates.
+    fn update_card(&mut self, ui: &mut Ui) -> bool {
+        let mut changed = false;
+        let st = self.updater.get();
+        self.drawn.update_card = true;
+        card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(rt("Updates").size(15.0).strong().color(TEXT));
+            ui.label(rt(format!("Installiert: LUMA {}", crate::VERSION)).size(12.5).color(SUB));
+            ui.add_space(4.0);
+            ui.label(rt("Update-Quelle: leer lassen für GitHub (Standard) – oder ein Ordner (z. B. ein mit Freunden geteilter OneDrive-, Dropbox- oder Netzwerk-Ordner), eine Web-Adresse oder eine Datei.").size(11.5).color(MUTED));
+            ui.horizontal(|ui| {
+                let r = ui.add(egui::TextEdit::singleline(&mut self.settings.update_source).hint_text(format!("{} {}", tr("GitHub (Standard):"), crate::update::GITHUB_REPO)).desired_width((ui.available_width() - 150.0).max(200.0)));
+                if r.lost_focus() {
+                    changed = true;
+                }
+                let busy = matches!(st, crate::update::Status::Checking | crate::update::Status::Applying);
+                if ui.add_enabled(!busy, egui::Button::new(rt("Jetzt prüfen"))).clicked() {
+                    changed = true;
+                    let c = ui.ctx().clone();
+                    self.updater.check(self.settings.update_source.clone(), move || c.request_repaint());
+                }
+            });
+            changed |= setting_toggle(ui, "Beim Start nach Updates suchen", &mut self.settings.update_auto);
+            ui.label(rt("Oder einfach eine neuere LUMA.exe oder LUMA-Setup.exe ins LUMA-Fenster ziehen.").size(11.5).color(MUTED));
+            ui.add_space(6.0);
+            // Zustand
+            let (line, col) = match &st {
+                crate::update::Status::Idle => (String::new(), MUTED),
+                crate::update::Status::Checking => ("Suche nach Updates …".to_string(), SUB),
+                crate::update::Status::UpToDate(v) => (format!("✓ Du hast die neueste Version (gefunden: {v})."), GOOD),
+                crate::update::Status::Found(c) => (format!("Neue Version {} gefunden ({}).", c.version, if c.setup { "Installer" } else { "Programmdatei" }), ACCENT),
+                crate::update::Status::Applying => ("Update wird eingespielt …".to_string(), SUB),
+                crate::update::Status::Ready(_, v) => (format!("✓ LUMA {v} ist eingespielt – zum Abschließen neu starten."), GOOD),
+                crate::update::Status::Failed(e) => (format!("✗ {e}"), LOSS),
+                crate::update::Status::Shared(t) => (format!("✓ {t}"), GOOD),
+            };
+            if !line.is_empty() {
+                ui.horizontal(|ui| {
+                    if matches!(st, crate::update::Status::Checking | crate::update::Status::Applying) {
+                        ui.add(egui::Spinner::new().size(14.0).color(ACCENT));
+                    }
+                    ui.label(rt(line).size(12.5).color(col));
+                    let button = match st {
+                        crate::update::Status::Found(_) => Some("Jetzt aktualisieren"),
+                        crate::update::Status::Ready(..) => Some("Neu starten"),
+                        _ => None,
+                    };
+                    if let Some(b) = button {
+                        if ui.add(egui::Button::new(rt(b).strong().color(Color32::WHITE)).fill(ACCENT).corner_radius(7)).clicked() {
+                            self.update_action(ui.ctx());
+                        }
+                    }
+                });
+            }
+            // Für andere bereitstellen
+            let folder = PathBuf::from(self.settings.update_source.trim().trim_matches('"'));
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                let can = self.settings.update_source.trim().len() > 0 && folder.is_dir();
+                if ui.add_enabled(can, egui::Button::new(rt("Diese Version für andere bereitstellen"))).on_hover_text(tr("Legt dieses LUMA als LUMA.exe in den Update-Ordner. Jedes LUMA, das diesen Ordner als Update-Quelle hat, findet es dann.")).clicked() && self.screenshot.is_none() {
+                    self.updater.share(folder.clone());
+                }
+                ui.label(rt("Andere tragen denselben Ordner als Update-Quelle ein.").size(11.5).color(MUTED));
+            });
+        });
+        changed
+    }
+
+    /// 0 → 1, sanft auslaufend: wie weit ein Element seit seinem ersten Auftauchen
+    /// eingeblendet ist (`delay` für Staffelung, `dur` Dauer in Sekunden).
+    fn appear(&mut self, ui: &Ui, key: impl std::hash::Hash + std::fmt::Debug, delay: f64, dur: f64) -> f32 {
+        let id = egui::Id::new(key);
+        // kurz und knapp: Staffelung höchstens 0,15 s, Einblenden höchstens ~0,2 s
+        let delay = (delay * 0.5).min(0.15);
+        let dur = (dur * 0.6).clamp(0.08, 0.24);
+        let now = ui.input(|i| i.time);
+        let e = self.anim.entry(id).or_insert((now, self.frame));
+        e.1 = self.frame;
+        let t = ((now - e.0 - delay) / dur).clamp(0.0, 1.0) as f32;
+        if t < 1.0 {
+            self.drawn.animating += 1;
+            ui.ctx().request_repaint();
+        }
+        ease_out(t)
+    }
+
+    /// Zahl, die beim Erscheinen hochzählt und Änderungen weich nachzieht.
+    fn count(&mut self, ui: &Ui, key: impl std::hash::Hash + Clone + std::fmt::Debug, target: f32) -> f32 {
+        let t = self.appear(ui, ("count", key.clone()), 0.05, 0.7);
+        let smooth = ui.ctx().animate_value_with_time(egui::Id::new(("countv", key)), target, 0.25);
+        smooth * t
+    }
+
+    pub fn close_flag(&self) -> Arc<AtomicBool> {
+        self.close.clone()
+    }
+    pub fn auto_launch_flag(&self) -> Arc<AtomicBool> {
+        self.auto_launch.clone()
+    }
+
+    fn send(&self, cmd: Cmd) {
+        let _ = self.tx.send(cmd);
+    }
+
+    /// Standard-Tag aus der Region (euw1 → EUW, eun1 → EUNE, na1 → NA …).
+    fn default_tag(&self) -> String {
+        let r: String = self.settings.region.chars().filter(|c| c.is_alphabetic()).collect::<String>().to_uppercase();
+        match r.as_str() {
+            "EUN" => "EUNE".into(),
+            "" => "EUW".into(),
+            _ => r,
+        }
+    }
+
+    /// Spieler über die Riot-ID suchen und das Ergebnis auf der Suchseite zeigen.
+    pub fn start_search(&mut self, text: &str) {
+        let mut q = text.trim().to_string();
+        if q.is_empty() {
+            return;
+        }
+        if !q.contains('#') {
+            q = format!("{q}#{}", self.default_tag());
+        }
+        self.search_text = q.clone();
+        self.page = Page::Search;
+        self.open_game = None;
+        self.remember_search(&q);
+        self.send(Cmd::Search(q));
+    }
+
+    /// Profil eines bekannten Spielers öffnen (z.B. aus einer Anzeigetafel).
+    fn open_player(&mut self, puuid: &str, name: &str, game: Option<i64>) {
+        if puuid.is_empty() {
+            if !name.is_empty() && name.contains('#') {
+                self.start_search(name);
+            }
+            return;
+        }
+        self.page = Page::Search;
+        self.search_text = name.to_string();
+        self.open_game = game;
+        if name.contains('#') {
+            self.remember_search(name);
+        }
+        self.send(Cmd::OpenPlayer { puuid: puuid.into(), name: name.into() });
+        if let Some(id) = game {
+            self.send(Cmd::LoadGame(id));
+        }
+    }
+
+    fn remember_search(&mut self, q: &str) {
+        let list = &mut self.settings.recent_searches;
+        list.retain(|x| !x.eq_ignore_ascii_case(q));
+        list.insert(0, q.to_string());
+        list.truncate(8);
+        if self.screenshot.is_none() {
+            self.settings.save();
+        }
+    }
+
+    fn save_settings(&mut self) {
+        // Im Prüfbild-Modus nichts dauerhaft speichern
+        if self.screenshot.is_none() {
+            self.settings.save();
+            let on = self.settings.auto_launch && !self.settings.demo;
+            if on != self.auto_launch.swap(on, Ordering::SeqCst) || !on {
+                #[cfg(windows)]
+                crate::autolaunch::apply(self.settings.auto_launch);
+            }
+            self.autostart_on = autostart_present();
+        }
+        self.send(Cmd::Settings(self.settings.clone()));
+    }
+
+    /// Zeichnet die ganze App (auch ohne Fenster nutzbar, für den Selbsttest).
+    pub fn draw(&mut self, root: &mut Ui) {
+        let ctx = root.ctx().clone();
+        self.icons.poll(&ctx);
+        self.drawn = DrawStats::default();
+        self.update_tick(&ctx);
+        let s = self.shared.lock().unwrap().clone();
+        let now = ctx.input(|i| i.time);
+        // Nur was im letzten Bild fehlte (andere Seite, zugeklappt), blendet wieder ein.
+        // Nicht nach Zeit: im Ruhezustand wird selten gezeichnet, und neue Daten
+        // dürfen dann nicht die ganze Seite neu einblenden.
+        self.frame += 1;
+        let frame = self.frame;
+        self.anim.retain(|_, (_, seen)| *seen + 1 >= frame);
+        if self.page != self.last_page {
+            self.last_page = self.page;
+            self.page_at = now;
+        }
+        if s.phase != self.last_phase {
+            self.last_phase = s.phase.clone();
+            self.phase_at = now;
+        }
+
+        // Seitenleiste: aufgeklappt 224 px, eingeklappt nur Symbole (64 px)
+        let c = ctx.animate_bool_with_time(egui::Id::new("nav_collapsed"), self.settings.nav_collapsed, 0.2);
+        egui::Panel::left("nav")
+            .exact_size(224.0 - c * 160.0)
+            .resizable(false)
+            .frame(Frame::NONE.fill(SIDEBAR).inner_margin(Margin::symmetric((14.0 - c * 4.0) as i8, 16)))
+            .show(root, |ui| self.sidebar(ui, &s, c));
+
+        let mut detail_open = self.selected.is_some() && self.page == Page::Live;
+        if self.selected.is_some() {
+            self.detail_shown = self.selected.clone();
+        }
+        if detail_open || self.detail_shown.is_some() {
+            egui::Panel::right("detail")
+                .exact_size(440.0)
+                .resizable(false)
+                .frame(Frame::NONE.fill(SIDEBAR).inner_margin(Margin::same(14)))
+                .show_collapsible(root, &mut detail_open, |ui| {
+                    let Some((puuid, name)) = self.detail_shown.clone() else { return };
+                    ui.horizontal(|ui| {
+                        ui.label(rt("SPIELER-STATISTIK").size(12.0).strong().color(MUTED));
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if ui.add(egui::Button::new(rt("✕").color(SUB)).frame(false)).clicked() {
+                                self.selected = None;
+                            }
+                        });
+                    });
+                    ui.add_space(4.0);
+                    ScrollArea::vertical().id_salt("detail_scroll").auto_shrink([false, false]).show(ui, |ui| {
+                        self.player_detail(ui, &s, &puuid, &name, true);
+                    });
+                });
+        }
+
+        egui::CentralPanel::default()
+            .frame(Frame::NONE.fill(BG).inner_margin(Margin::symmetric(22, 16)))
+            .show(root, |ui| {
+                top_glow(ui);
+                self.status_bar(ui, &s);
+                ui.add_space(12.0);
+                // Seitenwechsel: kurz einblenden und von unten hereingleiten
+                let t = ease_out(((now - self.page_at) / 0.28).clamp(0.0, 1.0) as f32);
+                if t < 1.0 {
+                    ctx.request_repaint();
+                }
+                ui.multiply_opacity(t);
+                ui.add_space((1.0 - t) * 18.0);
+                self.update_banner(ui);
+                let mut area = ScrollArea::vertical().id_salt("main_scroll").auto_shrink([false, false]);
+                // Prüfbild der Spielerliste: LUMA_SHOT_PLAYERS=<Pixel> scrollt so weit nach unten
+                if let Some(y) = self.screenshot.as_ref().and_then(|_| std::env::var("LUMA_SHOT_PLAYERS").ok()).and_then(|v| v.parse::<f32>().ok()) {
+                    area = area.vertical_scroll_offset(y);
+                }
+                area.show(ui, |ui| match self.page {
+                    Page::Live => self.page_live(ui, &s),
+                    Page::Search => self.page_search(ui, &s),
+                    Page::Profile => self.page_profile(ui, &s),
+                    Page::Build => self.page_build(ui, &s),
+                    Page::PickBan => self.page_pickban(ui, &s),
+                    Page::TierList => self.page_tierlist(ui, &s),
+                    Page::Augments => self.page_augments(ui, &s),
+                    Page::Tft => self.page_tft(ui),
+                    Page::News => self.page_news(ui),
+                    Page::Settings => self.page_settings(ui),
+                    Page::Log => self.page_log(ui, &s),
+                });
+            });
+
+        self.screenshot_step(&ctx, &s);
+        if self.close.load(Ordering::SeqCst) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
+    }
+
+    // ------------------------------------------------------------------
+    fn screenshot_step(&mut self, ctx: &egui::Context, s: &Shared) {
+        // Prüfbild der Spielersuche: LUMA_SHOT_PAGE=search
+        if self.screenshot.is_some() && std::env::var("LUMA_SHOT_PAGE").as_deref() == Ok("search") && self.page != Page::Search && s.phase == "InProgress" && s.stats.values().filter(|v| matches!(v, StatsState::Ready(_))).count() >= 10 {
+            if let Some(StatsState::Ready(p)) = s.stats.get("demo-2") {
+                let (pu, na, g) = (p.puuid.clone(), p.name.clone(), p.games.first().map(|g| g.game_id));
+                self.open_player(&pu, &na, g);
+            }
+        }
+        // Prüfbild der Profilseite: LUMA_SHOT_PAGE=profile (Reiter mit LUMA_SHOT_TAB=0/1/2)
+        if self.screenshot.is_some() && std::env::var("LUMA_SHOT_PAGE").as_deref() == Ok("profile") && self.page != Page::Profile && s.phase == "InProgress" && matches!(s.stats.get(&s.me_puuid), Some(StatsState::Ready(_))) {
+            self.page = Page::Profile;
+            if let Some(shot) = self.screenshot.as_mut() {
+                shot.ready_at = None;
+                shot.frames = 0;
+            }
+        }
+        // Prüfbilder der Meta-Seiten: LUMA_SHOT_PAGE=tier|augments|tft|news|pickban
+        if self.screenshot.is_some() && s.phase == "InProgress" {
+            let target = match std::env::var("LUMA_SHOT_PAGE").as_deref() {
+                Ok("tier") => Some(Page::TierList),
+                Ok("augments") => Some(Page::Augments),
+                Ok("tft") => Some(Page::Tft),
+                Ok("news") => Some(Page::News),
+                Ok("pickban") => Some(Page::PickBan),
+                Ok("build") => Some(Page::Build),
+                Ok("settings") => Some(Page::Settings),
+                Ok("log") => Some(Page::Log),
+                _ => None,
+            };
+            if let Some(p) = target.filter(|p| *p != self.page) {
+                self.page = p;
+                if p == Page::TierList {
+                    self.meta.tier_mode = std::env::var("LUMA_SHOT_TAB").ok().and_then(|t| t.parse().ok()).unwrap_or(0);
+                }
+                if p == Page::Tft {
+                    self.meta.tft_tab = std::env::var("LUMA_SHOT_TAB").ok().and_then(|t| t.parse().ok()).unwrap_or(0);
+                }
+                if p == Page::PickBan && self.settings.ban_list.is_empty() {
+                    self.settings.auto_ban = true;
+                    self.settings.auto_pick = true;
+                    self.settings.ban_list = vec![238, 157, 555];
+                    self.settings.pick_lists.insert("ANY".into(), vec![103, 1]);
+                    self.settings.pick_lists.insert("MIDDLE".into(), vec![61, 4]);
+                }
+                if let Some(shot) = self.screenshot.as_mut() {
+                    shot.ready_at = None;
+                    shot.frames = 0;
+                }
+            }
+            if self.page == Page::TierList && self.meta.tier_sel.is_none() && std::env::var("LUMA_SHOT_SEL").is_ok() {
+                self.meta.tier_sel = s.team.iter().find(|t| t.is_me).map(|t| t.champion);
+            }
+        }
+        let Some(shot) = self.screenshot.as_mut() else { return };
+        ctx.request_repaint();
+        if shot.done.load(Ordering::SeqCst) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            return;
+        }
+        let loaded = s.stats.values().filter(|v| matches!(v, StatsState::Ready(_))).count();
+        let in_game = s.phase == "InProgress" && s.team.len() + s.enemies.len() >= 10;
+        let data_ready = in_game && loaded >= 10 && self.icons.pending() == 0;
+        if shot.ready_at.is_none() && (data_ready || self.started.elapsed().as_secs() > 25) {
+            shot.ready_at = Some(Instant::now());
+        }
+        if self.selected.is_none() && in_game && loaded >= 3 && std::env::var("LUMA_SHOT_PLAYERS").is_err() {
+            if let Some(t) = s.team.iter().find(|t| t.puuid == "demo-2") {
+                self.selected = Some((t.puuid.clone(), t.name.clone()));
+            }
+        }
+        if shot.ready_at.is_some() {
+            shot.frames += 1;
+            if shot.frames >= 120 && shot.ready_at.is_some_and(|t| t.elapsed().as_secs_f32() >= 2.5) && !shot.requested {
+                shot.requested = true;
+                let path = shot.path.clone();
+                let done = shot.done.clone();
+                let ctx2 = ctx.clone();
+                ctx.request_screenshot(move |img: Arc<egui::ColorImage>| {
+                    let [w, h] = img.resolution();
+                    let mut raw = Vec::with_capacity(w * h * 4);
+                    for p in img.pixels() {
+                        raw.extend_from_slice(&[p.r(), p.g(), p.b(), 255]);
+                    }
+                    if let Some(parent) = path.parent() {
+                        let _ = std::fs::create_dir_all(parent);
+                    }
+                    if let Some(buf) = image::RgbaImage::from_raw(w as u32, h as u32, raw) {
+                        let _ = buf.save(&path);
+                    }
+                    done.store(true, Ordering::SeqCst);
+                    ctx2.request_repaint();
+                });
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------
+    fn sidebar(&mut self, ui: &mut Ui, s: &Shared, c: f32) {
+        let ctx = ui.ctx().clone();
+        // Strg+K: zur Spielersuche, Strg+B: Leiste ein-/ausklappen
+        if ui.input(|i| i.modifiers.command && i.key_pressed(egui::Key::K)) {
+            self.page = Page::Search;
+            self.focus_search = true;
+        }
+        if ui.input(|i| i.modifiers.command && i.key_pressed(egui::Key::B)) {
+            self.settings.nav_collapsed = !self.settings.nav_collapsed;
+            self.save_settings();
+        }
+        self.drawn.nav_collapsed = c;
+        let text_a = (1.0 - c * 1.6).clamp(0.0, 1.0);
+
+        // Kopf: Zeichen, Name und Version
+        ui.horizontal(|ui| {
+            let (rect, _) = ui.allocate_exact_size(vec2(34.0, 34.0), Sense::hover());
+            logo(ui, rect, &self.logo_tex);
+            if text_a > 0.0 {
+                ui.vertical(|ui| {
+                    ui.multiply_opacity(text_a);
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    ui.label(rt("LUMA").size(17.0).strong().color(TEXT));
+                    ui.label(rt(format!("Version {}", crate::VERSION)).size(11.0).color(MUTED));
+                });
+            }
+        });
+        ui.add_space(18.0);
+
+        let main: [(Page, &str, &str); 5] = [
+            (Page::Live, "◉", "Live"),
+            (Page::Search, "🔍", "Spieler suchen"),
+            (Page::Profile, "👤", "Mein Profil"),
+            (Page::Build, "⚔", "Runen & Items"),
+            (Page::PickBan, "🎯", "Pick & Ban"),
+        ];
+        let meta: [(Page, &str, &str); 4] = [
+            (Page::TierList, "🏆", "Tier-Liste"),
+            (Page::Augments, "💎", "Augmente"),
+            (Page::Tft, "♟", "TFT-Items"),
+            (Page::News, "📰", "News"),
+        ];
+        let mut active_rect = None;
+        let indicator_layer = ui.painter().add(egui::Shape::Noop);
+        for (n, (page, glyph, label)) in main.into_iter().enumerate() {
+            let t = self.appear(ui, ("nav", n), n as f64 * 0.04, 0.35);
+            if let Some(r) = self.nav_item(ui, page, glyph, label, c, t, 1.0) {
+                active_rect = Some(r);
+            }
+        }
+
+        // Gruppe "Meta": eingeklappt nur eine Zeile, die aktive Meta-Seite bleibt sichtbar
+        ui.add_space(8.0);
+        let meta_active = meta.iter().any(|(p, _, _)| *p == self.page);
+        let open = self.settings.nav_meta_open || meta_active;
+        let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 26.0), Sense::click());
+        let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tr(&(if open { "Meta-Seiten einklappen" } else { "Meta-Seiten: Tier-Liste, Augmente, TFT-Items, News" })));
+        let h = ctx.animate_bool_with_time(resp.id.with("hover"), resp.hovered(), 0.15);
+        let o = ctx.animate_bool_with_time(egui::Id::new("nav_meta_open"), open, 0.22);
+        let painter = ui.painter();
+        painter.rect_filled(rect, CornerRadius::same(6), alpha(CARD, (h * 200.0) as u8));
+        let col = lerp_color(MUTED, SUB, h);
+        let chev_x = rect.left() + 16.0 + c * (rect.width() / 2.0 - 16.0);
+        chevron(painter, pos2(chev_x, rect.center().y), o, col);
+        if text_a > 0.0 {
+            painter.text(rect.left_center() + vec2(30.0, 0.0), Align2::LEFT_CENTER, tr("META"), FontId::proportional(11.0), alpha(col, (text_a * 255.0) as u8));
+            if !open {
+                // eingeklappt: wie viele Seiten darin liegen
+                let badge = Rect::from_center_size(pos2(rect.right() - 16.0, rect.center().y), vec2(20.0, 16.0));
+                painter.rect_filled(badge, CornerRadius::same(8), alpha(CARD2, (text_a * (1.0 - o) * 255.0) as u8));
+                painter.text(badge.center(), Align2::CENTER_CENTER, tr("4"), FontId::proportional(10.5), alpha(MUTED, (text_a * (1.0 - o) * 255.0) as u8));
+            }
+        }
+        if resp.clicked() {
+            if meta_active && open {
+                // aktive Seite bleibt erreichbar: nur die Merke umstellen
+                self.settings.nav_meta_open = false;
+            } else {
+                self.settings.nav_meta_open = !self.settings.nav_meta_open;
+            }
+            self.save_settings();
+        }
+        ui.add_space(2.0);
+        if o > 0.001 {
+            for (page, glyph, label) in meta {
+                if let Some(r) = self.nav_item(ui, page, glyph, label, c, o, o) {
+                    active_rect = Some(r);
+                }
+            }
+        }
+
+        // Markierung der aktiven Seite gleitet zur neuen Seite
+        if let Some(r) = active_rect {
+            let y = ctx.animate_value_with_time(egui::Id::new("nav_indicator"), r.top(), 0.22);
+            let ind = Rect::from_min_size(pos2(r.left(), y), r.size());
+            ui.painter().set(
+                indicator_layer,
+                egui::Shape::Vec(vec![
+                    egui::Shape::rect_filled(ind, CornerRadius::same(8), CARD2),
+                    egui::Shape::rect_filled(Rect::from_min_size(ind.min + vec2(0.0, 7.0), vec2(3.0, 19.0)), CornerRadius::same(2), ACCENT),
+                ]),
+            );
+        }
+
+        // Fuß: Verbindung, Einstellungen, Protokoll, Einklappen
+        ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
+            let live = s.connected && matches!(s.phase.as_str(), "Matchmaking" | "ReadyCheck" | "ChampSelect" | "InProgress" | "GameStart");
+            let (dot, text) = if s.connected { (GOOD, "Mit League verbunden") } else { (MUTED, "League-Client nicht gefunden") };
+            let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 18.0), Sense::hover());
+            resp.on_hover_text(tr(&(text)));
+            let dot_x = r.left() + 7.0 + c * (r.width() / 2.0 - 7.0);
+            pulse_dot(ui, pos2(dot_x, r.center().y), dot, live);
+            if text_a > 0.0 {
+                ui.painter().with_clip_rect(r).text(pos2(r.left() + 22.0, r.center().y), Align2::LEFT_CENTER, tr(&(text)), FontId::proportional(11.5), alpha(SUB, (text_a * 255.0) as u8));
+            }
+            ui.add_space(10.0);
+            let tools: [(Option<Page>, &str, &str); 3] = [
+                (Some(Page::Settings), "⚙", "Einstellungen"),
+                (Some(Page::Log), "📋", "Protokoll"),
+                (None, "", if self.settings.nav_collapsed { "Leiste ausklappen (Strg+B)" } else { "Leiste einklappen (Strg+B)" }),
+            ];
+            let size = 34.0;
+            let tool = |ui: &mut Ui, this: &mut Self, (page, glyph, tip): (Option<Page>, &str, &str)| {
+                let (rect, resp) = ui.allocate_exact_size(vec2(size, size), Sense::click());
+                let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tr(&(tip)));
+                let active = page.is_some_and(|p| p == this.page);
+                let h = ui.ctx().animate_bool_with_time(resp.id.with("hover"), resp.hovered() || active, 0.15);
+                let p = ui.painter();
+                p.rect_filled(rect, CornerRadius::same(8), if active { CARD2 } else { alpha(CARD, (h * 255.0) as u8) });
+                let col = if active { ACCENT } else { lerp_color(MUTED, TEXT, h) };
+                if page.is_some() {
+                    p.text(rect.center(), Align2::CENTER_CENTER, tr(&(glyph)), FontId::proportional(15.0), col);
+                } else {
+                    collapse_icon(p, rect.center(), this.settings.nav_collapsed, col);
+                }
+                if resp.clicked() {
+                    match page {
+                        Some(pg) => this.page = pg,
+                        None => {
+                            this.settings.nav_collapsed = !this.settings.nav_collapsed;
+                            this.save_settings();
+                        }
+                    }
+                }
+            };
+            if c < 0.5 {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    for t in tools {
+                        tool(ui, self, t);
+                    }
+                });
+            } else {
+                ui.vertical_centered(|ui| {
+                    ui.spacing_mut().item_spacing.y = 4.0;
+                    for t in tools.into_iter().rev() {
+                        tool(ui, self, t);
+                    }
+                });
+            }
+        });
+    }
+
+    /// Ein Eintrag der Seitenleiste. `c` = eingeklappt (0..1), `t` = Einblenden,
+    /// `o` = Höhe (für die aufklappende Gruppe). Gibt das Feld der aktiven Seite zurück.
+    #[allow(clippy::too_many_arguments)]
+    fn nav_item(&mut self, ui: &mut Ui, page: Page, glyph: &str, label: &str, c: f32, t: f32, o: f32) -> Option<Rect> {
+        let active = self.page == page;
+        let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 33.0 * o), Sense::click());
+        let mut resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+        if c > 0.5 {
+            resp = resp.on_hover_text(tr(&(label)));
+        }
+        let h = ui.ctx().animate_bool_with_time(resp.id.with("hover"), resp.hovered() || active, 0.15);
+        let a = ui.ctx().animate_bool_with_time(resp.id.with("active"), active, 0.2);
+        let dx = (1.0 - t) * -14.0 + h * 3.0 * (1.0 - c);
+        let col_icon = lerp_color(MUTED, ACCENT, a);
+        let col_text = lerp_color(SUB, TEXT, h.max(a));
+        let mut painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
+        painter.multiply_opacity(t);
+        if !active {
+            painter.rect_filled(rect, CornerRadius::same(8), alpha(CARD, (h * 255.0) as u8));
+        }
+        let icon_x = 16.0 + c * (rect.width() / 2.0 - 16.0);
+        let cy = rect.top() + 16.5 * o;
+        painter.text(pos2(rect.left() + icon_x + dx, cy), Align2::CENTER_CENTER, tr(&(glyph)), FontId::proportional(14.5), col_icon);
+        let text_a = (1.0 - c * 1.6).clamp(0.0, 1.0);
+        if text_a > 0.0 {
+            painter.text(pos2(rect.left() + 34.0 + dx, cy), Align2::LEFT_CENTER, tr(&(label)), FontId::proportional(14.0), alpha(col_text, (text_a * 255.0) as u8));
+        }
+        if o > 0.5 {
+            self.drawn.nav_items += 1;
+        }
+        if resp.clicked() {
+            self.page = page;
+        }
+        ui.add_space(1.0);
+        (active && o > 0.5).then_some(rect)
+    }
+
+    fn status_bar(&mut self, ui: &mut Ui, s: &Shared) {
+        self.drawn.status_bar = true;
+        ui.horizontal(|ui| {
+            let label = if s.connected { monitor::phase_label(&s.phase) } else { "Nicht verbunden".into() };
+            let color = if s.connected { rgb(monitor::phase_color(&s.phase)) } else { MUTED };
+            // Phasenwechsel: der Status blitzt kurz auf und gleitet herein
+            let now = ui.input(|i| i.time);
+            let t = ease_out(((now - self.phase_at) / 0.45).clamp(0.0, 1.0) as f32);
+            if t < 1.0 {
+                ui.ctx().request_repaint();
+            }
+            let live = s.connected && matches!(s.phase.as_str(), "Matchmaking" | "ReadyCheck" | "ChampSelect" | "InProgress" | "GameStart");
+            ui.add_space((1.0 - t) * 10.0);
+            pill_ex(ui, &label, color, 15.0, (1.0 - t) * 90.0, live);
+            if !s.game_mode.is_empty() && s.connected {
+                ui.add_space(6.0);
+                ui.label(rt(stats::queue_name(s.queue_id, &s.game_mode)).size(14.0).color(SUB));
+            }
+            if let Some(q) = s.queue_secs {
+                ui.add_space(6.0);
+                ui.label(rt(format!("⏱ {}:{:02}", q as i64 / 60, q as i64 % 60)).size(14.0).color(SUB));
+            }
+            if let Some(t) = s.game_time {
+                ui.add_space(6.0);
+                ui.label(rt(format!("Spielzeit {}:{:02}", t as i64 / 60, t as i64 % 60)).size(14.0).color(SUB));
+            }
+            if let (Some(t), "ChampSelect") = (s.cs_timer, s.phase.as_str()) {
+                ui.add_space(6.0);
+                ui.label(rt(format!("⏱ {:.0} s", t)).size(14.0).color(SUB));
+            }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if !s.me_name.is_empty() {
+                    ui.label(rt(&s.me_name).size(13.0).color(SUB));
+                }
+            });
+        });
+    }
+
+    // ------------------------------------------------------------------
+    fn page_live(&mut self, ui: &mut Ui, s: &Shared) {
+        if !s.connected {
+            self.waiting_card(ui);
+            return;
+        }
+        match s.phase.as_str() {
+            "ChampSelect" => self.champ_select_view(ui, s),
+            "GameStart" | "InProgress" | "Reconnect" => self.in_game_view(ui, s),
+            "ReadyCheck" => {
+                self.drawn.ready_check = true;
+                let sub = if s.ready_note.is_empty() { "Wird angenommen …".to_string() } else { s.ready_note.clone() };
+                hero_ex(ui, "Spiel gefunden!", &sub, rgb(monitor::phase_color("ReadyCheck")), true);
+                self.idle_extras(ui, s);
+            }
+            "Matchmaking" => {
+                let sub = if self.settings.auto_accept {
+                    if self.settings.accept_delay > 0.0 {
+                        format!("Auto-Accept ist an – nimmt nach {:.1} s an.", self.settings.accept_delay)
+                    } else {
+                        "Auto-Accept ist an – das Spiel wird sofort angenommen.".into()
+                    }
+                } else {
+                    "Auto-Accept ist aus.".into()
+                };
+                hero_ex(ui, "Suche nach einem Spiel …", &sub, rgb(monitor::phase_color("Matchmaking")), true);
+                self.idle_extras(ui, s);
+            }
+            "EndOfGame" | "PreEndOfGame" | "WaitingForStats" => {
+                hero(ui, "Spielende", "Deine Statistik und die Item-Daten werden aktualisiert.", MUTED);
+                self.idle_extras(ui, s);
+            }
+            _ => {
+                hero(ui, "Bereit", "Starte eine Suche – das Spiel wird automatisch angenommen und dein Build gesetzt.", TEAL);
+                self.idle_extras(ui, s);
+            }
+        }
+    }
+
+    fn waiting_card(&mut self, ui: &mut Ui) {
+        hero(ui, "Warte auf den League-Client …", "Starte League of Legends. Die App verbindet sich von selbst – kein Login, kein API-Key nötig.", MUTED);
+        ui.add_space(12.0);
+        card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(rt("Was die App für dich macht").size(15.0).strong().color(TEXT));
+            ui.add_space(6.0);
+            for line in [
+                "✓  Nimmt gefundene Spiele automatisch an (mit optionaler Verzögerung).",
+                "✓  Setzt in der Championauswahl Runen, Beschwörerzauber und einen Item-Build.",
+                "✓  Zeigt alle Mitspieler mit Rang, Siegquote, KDA und letzten Spielen – hier im Fenster.",
+            ] {
+                ui.label(rt(line).size(13.5).color(SUB));
+            }
+        });
+    }
+
+    fn idle_extras(&mut self, ui: &mut Ui, s: &Shared) {
+        ui.add_space(14.0);
+        if let Some(StatsState::Ready(p)) = s.stats.get(&s.me_puuid) {
+            self.today_card(ui, p);
+        }
+        if !s.me_puuid.is_empty() {
+            section_title(ui, "Dein Profil");
+            let me = s.me_puuid.clone();
+            let name = s.me_name.clone();
+            self.player_detail(ui, s, &me, &name, false);
+        }
+    }
+
+    fn champ_select_view(&mut self, ui: &mut Ui, s: &Shared) {
+        // Erst Build und Runen (wie in der alten LUMA), dann die Spieler
+        self.game_overview(ui, s);
+        ui.add_space(16.0);
+        let width = ui.available_width();
+        let enemies: Vec<i64> = s.enemies.iter().map(|e| e.champion).filter(|c| *c > 0).collect();
+        let draw_team = |app: &mut App, ui: &mut Ui| {
+            team_header(ui, "Dein Team", WIN, &s.team);
+            for slot in &s.team {
+                app.player_row(ui, s, slot, false);
+            }
+            if s.team.iter().any(|t| t.hidden) {
+                ui.label(rt("Namen bis zum Spielstart verborgen.").size(12.0).color(MUTED));
+            }
+        };
+        let draw_enemies = |app: &mut App, ui: &mut Ui| {
+            team_header(ui, "Gegner", LOSS, &s.enemies);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+                for c in &enemies {
+                    app.champ_icon(ui, *c, 44.0);
+                }
+            });
+        };
+        if !enemies.is_empty() && width >= 1000.0 {
+            let right = (width * 0.26).clamp(240.0, 340.0);
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = 0.0;
+                ui.allocate_ui_with_layout(vec2(width - right - 16.0, 0.0), Layout::top_down(Align::Min), |ui| draw_team(self, ui));
+                ui.add_space(16.0);
+                ui.allocate_ui_with_layout(vec2(right, 0.0), Layout::top_down(Align::Min), |ui| draw_enemies(self, ui));
+            });
+        } else {
+            draw_team(self, ui);
+            if !enemies.is_empty() {
+                ui.add_space(10.0);
+                draw_enemies(self, ui);
+            }
+        }
+    }
+
+    fn in_game_view(&mut self, ui: &mut Ui, s: &Shared) {
+        // Erst Build und Runen, dann beide Teams
+        if s.build.is_some() {
+            self.game_overview(ui, s);
+            ui.add_space(16.0);
+        }
+        let width = ui.available_width();
+        let col = (width - 16.0) / 2.0;
+        // zwei Spalten nur, wenn eine Zeile mit allen Werten hineinpasst (~490 px)
+        if col > 500.0 {
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = 0.0;
+                ui.allocate_ui_with_layout(vec2(col, 0.0), Layout::top_down(Align::Min), |ui| {
+                    team_header(ui, "Dein Team", WIN, &s.team);
+                    for slot in &s.team {
+                        self.player_row(ui, s, slot, true);
+                    }
+                });
+                ui.add_space(16.0);
+                ui.allocate_ui_with_layout(vec2(col, 0.0), Layout::top_down(Align::Min), |ui| {
+                    team_header(ui, "Gegner", LOSS, &s.enemies);
+                    for slot in &s.enemies {
+                        self.player_row(ui, s, slot, true);
+                    }
+                });
+            });
+        } else {
+            team_header(ui, "Dein Team", WIN, &s.team);
+            for slot in &s.team {
+                self.player_row(ui, s, slot, true);
+            }
+            ui.add_space(8.0);
+            team_header(ui, "Gegner", LOSS, &s.enemies);
+            for slot in &s.enemies {
+                self.player_row(ui, s, slot, true);
+            }
+        }
+        ui.add_space(6.0);
+    }
+
+    // ------------------------------------------------------------------
+    fn player_row(&mut self, ui: &mut Ui, s: &Shared, slot: &Slot, in_game: bool) {
+        // Zeilen erscheinen nacheinander (leicht versetzt) und gleiten von rechts herein
+        let idx = self.drawn.player_rows;
+        let t = self.appear(ui, ("row", self.page as u8, slot.puuid.clone(), slot.champion), idx as f64 * 0.045, 0.35);
+        ui.scope(|ui| {
+            ui.multiply_opacity(t);
+            self.player_row_inner(ui, s, slot, in_game, t);
+        });
+    }
+
+    fn player_row_inner(&mut self, ui: &mut Ui, s: &Shared, slot: &Slot, in_game: bool, t: f32) {
+        self.drawn.player_rows += 1;
+        let st = s.stats_of(&slot.puuid).cloned();
+        let selected = self.selected.as_ref().is_some_and(|(p, _)| *p == slot.puuid && !p.is_empty());
+        let height = 66.0;
+        let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::click());
+        let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+        let h = ui.ctx().animate_bool_with_time(resp.id.with("hover"), resp.hovered(), 0.15);
+        let sel = ui.ctx().animate_bool_with_time(resp.id.with("sel"), selected, 0.2);
+        // beim Überfahren leicht anheben, beim Erscheinen von rechts hereingleiten
+        let rect = rect.translate(vec2((1.0 - t) * 24.0, -h * 2.0));
+        if h > 0.01 {
+            ui.painter().add(egui::Shadow { offset: [0, 4], blur: 14, spread: 0, color: Color32::from_black_alpha((h * 110.0) as u8) }.as_shape(rect, CornerRadius::same(10)));
+        }
+        let fill = lerp_color(lerp_color(CARD, Color32::from_rgb(0x1e, 0x24, 0x31), h), CARD2, sel);
+        ui.painter().rect_filled(rect, CornerRadius::same(10), fill);
+        ui.painter().rect_stroke(rect, CornerRadius::same(10), Stroke::new(1.0, alpha(ACCENT, (sel * 170.0) as u8)), egui::StrokeKind::Inside);
+        if slot.is_me {
+            ui.painter().rect_filled(Rect::from_min_size(rect.min + vec2(0.0, 10.0), vec2(3.0, height - 20.0)), CornerRadius::same(2), GOLD);
+        }
+        if resp.clicked() && !slot.puuid.is_empty() {
+            self.selected = if selected { None } else { Some((slot.puuid.clone(), slot.name.clone())) };
+            self.page = Page::Live;
+        }
+        ui.add_space(5.0);
+        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect.shrink2(vec2(10.0, 8.0))).layout(Layout::left_to_right(Align::Center)));
+        let ui = &mut child;
+        self.champ_icon(ui, slot.champion, 48.0);
+        ui.add_space(4.0);
+        // Namensspalte: was die Zahlen-Spalten (und etwas Platz für Hinweise) übrig lassen
+        let stats_w = if in_game && slot.live.is_some() { 254.0 } else { 232.0 };
+        let name_w = (ui.available_width() - stats_w - 96.0).clamp(110.0, 240.0);
+        ui.allocate_ui_with_layout(vec2(name_w, 50.0), Layout::top_down(Align::Min), |ui| {
+            // feste Breite, damit die Zahlen-Spalten aller Zeilen untereinander stehen
+            ui.set_min_width(name_w);
+            ui.spacing_mut().item_spacing.y = 1.0;
+            // Name (fehlt er, aus der geladenen Statistik), daneben klein die Stufe
+            let ready = match &st {
+                Some(StatsState::Ready(p)) => Some(p.clone()),
+                _ => None,
+            };
+            let mut name = if slot.name.is_empty() || slot.name == "…" { ready.as_ref().map(|p| p.name.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| "…".into()) } else { slot.name.clone() };
+            if slot.hovering {
+                name += &format!("  {}", crate::i18n::tr("(wählt …)"));
+            }
+            let level = ready.as_ref().filter(|p| p.level > 0).map(|p| format!("Lv {}", p.level));
+            name_line(ui, &name, level.as_deref(), if slot.is_me { GOLD } else { TEXT });
+            match &st {
+                Some(StatsState::Ready(p)) => {
+                    let (txt, col) = match p.main_rank() {
+                        Some(r) => (r.short(), rgb(stats::tier_color(&r.tier))),
+                        None => ("Ohne Rang".to_string(), MUTED),
+                    };
+                    ui.label(rt(txt).size(12.5).color(col));
+                    ui.label(rt(ddragon::champion_name(slot.champion)).size(11.5).color(MUTED));
+                }
+                Some(StatsState::Loading) => {
+                    ui.label(rt("lädt Statistik …").size(12.0).color(MUTED));
+                }
+                Some(StatsState::Failed(e)) => {
+                    ui.add(egui::Label::new(rt(e).size(11.5).color(LOSS)).truncate());
+                }
+                None => {
+                    ui.label(rt(ddragon::champion_name(slot.champion)).size(12.0).color(MUTED));
+                }
+            }
+        });
+        if let Some(StatsState::Ready(p)) = &st {
+            self.drawn.rows_with_stats += 1;
+            let rec = p.record();
+            let cr = p.champ_record(slot.champion);
+            stat_col(ui, &format!("{:.0}%", rec.winrate()), &format!("{} Spiele", rec.games), wr_color(rec.winrate()), 62.0);
+            stat_col(ui, &format!("{:.1}", rec.kda()), "KDA", kda_color(rec.kda()), 46.0);
+            let champ_txt = if cr.games > 0 { format!("{:.0}%", cr.winrate()) } else { "–".into() };
+            stat_col(ui, &champ_txt, &format!("{}× Champ", cr.games), if cr.games > 0 { wr_color(cr.winrate()) } else { MUTED }, 62.0);
+            if let Some(score) = slot.live.as_ref().filter(|_| in_game) {
+                stat_col(ui, &format!("{}/{}/{}", score.kills, score.deaths, score.assists), &format!("Lvl {} · {} CS", score.level, score.cs), TEXT, 84.0);
+            } else if let Some((lvl, pts)) = p.mastery_of(slot.champion) {
+                stat_col(ui, &format!("M{lvl}"), &format!("{}k Pkt.", pts / 1000), if pts >= stats::MAIN_THRESHOLD { GOLD } else { SUB }, 62.0);
+            }
+            // Hinweise (Main, Serie, …) klein und übereinander am rechten Rand
+            let free_left = ui.cursor().min.x + 4.0;
+            let right = rect.right() - 10.0;
+            let tags: Vec<(String, Tone)> = p.tags(slot.champion).into_iter().take(2).collect();
+            let n = tags.len() as f32;
+            let chip_h = 19.0;
+            let mut y = rect.center().y - (n * chip_h + (n - 1.0).max(0.0) * 4.0) / 2.0;
+            for (tag, tone) in tags {
+                let col = if tone == Tone::Good { GOOD } else { LOSS };
+                // zu breit: erst etwas kleiner schreiben (bis 80 %), sonst weglassen
+                let text = tr(&(tag));
+                let size = fit_size(ui, &text, 11.0, right - free_left - 14.0);
+                let galley = ui.painter().layout_no_wrap(text, FontId::proportional(size), col);
+                let w = galley.size().x + 14.0;
+                if right - w < free_left {
+                    continue;
+                }
+                let r = Rect::from_min_size(pos2(right - w, y), vec2(w, chip_h));
+                ui.painter().rect_filled(r, CornerRadius::same(5), alpha(col, 30));
+                ui.painter().galley(pos2(r.left() + 7.0, r.center().y - galley.size().y / 2.0), galley, col);
+                y += chip_h + 4.0;
+            }
+        } else if matches!(st, Some(StatsState::Loading)) {
+            ui.add(egui::Spinner::new().size(18.0).color(MUTED));
+        }
+    }
+
+    fn player_detail(&mut self, ui: &mut Ui, s: &Shared, puuid: &str, name: &str, compact: bool) {
+        self.drawn.detail = true;
+        let st = s.stats_of(puuid).cloned();
+        match st {
+            Some(StatsState::Ready(p)) => {
+                if compact {
+                    self.stats_view(ui, s, &p, true)
+                } else {
+                    let own = !s.me_puuid.is_empty() && p.puuid == s.me_puuid;
+                    self.profile_view(ui, s, &p, own)
+                }
+            }
+            Some(StatsState::Loading) => {
+                ui.horizontal(|ui| {
+                    ui.add(egui::Spinner::new().color(MUTED));
+                    ui.label(rt(format!("Lade Statistik von {name} …")).color(SUB));
+                });
+            }
+            Some(StatsState::Failed(e)) => {
+                ui.label(rt(format!("Keine Statistik: {e}")).color(LOSS));
+                if ui.button(tr("Erneut versuchen")).clicked() {
+                    self.send(Cmd::LoadStats { puuid: puuid.into(), name: name.into(), force: true });
+                }
+            }
+            None => {
+                if ui.add(accent_button("Statistik laden")).clicked() {
+                    self.send(Cmd::LoadStats { puuid: puuid.into(), name: name.into(), force: false });
+                }
+            }
+        }
+    }
+
+    fn stats_view(&mut self, ui: &mut Ui, s: &Shared, p: &PlayerStats, narrow: bool) {
+        card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                let key = format!("profile_{}", p.profile_icon);
+                self.icon(ui, &key, (p.profile_icon > 0).then(|| ddragon::profile_icon_url(p.profile_icon)), 54.0, "");
+                ui.add_space(6.0);
+                ui.vertical(|ui| {
+                    ui.label(rt(&p.name).size(17.0).strong().color(TEXT));
+                    ui.label(rt(format!("Stufe {}", p.level)).size(12.0).color(MUTED));
+                });
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if profile::refresh_button(ui, s, &p.puuid, false) {
+                        self.send(Cmd::LoadStats { puuid: p.puuid.clone(), name: p.name.clone(), force: true });
+                    }
+                });
+            });
+            ui.add_space(10.0);
+            // Rang wie auf der Profilseite: Wappen, Stufe, LP-Balken, Siegquote
+            let (solo, flex, id) = (p.solo.clone(), p.flex.clone(), p.puuid.clone());
+            self.rank_block(ui, &format!("side-solo-{id}"), "Solo/Duo", solo.as_ref(), false);
+            ui.add_space(6.0);
+            let y = ui.cursor().top();
+            let x0 = ui.cursor().left();
+            ui.painter().line_segment([pos2(x0, y), pos2(x0 + ui.available_width(), y)], Stroke::new(1.0, alpha(BORDER, 90)));
+            ui.add_space(6.0);
+            self.rank_block(ui, &format!("side-flex-{id}"), "Flex 5v5", flex.as_ref(), false);
+        });
+        ui.add_space(8.0);
+        let rec = p.record();
+        let wr = self.count(ui, ("wr", p.puuid.clone()), rec.winrate());
+        let kda = self.count(ui, ("kda", p.puuid.clone()), rec.kda());
+        ui.horizontal_wrapped(|ui| {
+            tile(ui, "Siegquote", &format!("{:.0}%", wr), &format!("{}S {}N (letzte {})", rec.wins, rec.games - rec.wins, rec.games), wr_color(rec.winrate()));
+            tile(ui, "KDA", &format!("{:.2}", kda), &format!("Ø {:.1} / {:.1} / {:.1}", avg(rec.kills, rec.games), avg(rec.deaths, rec.games), avg(rec.assists, rec.games)), kda_color(rec.kda()));
+            let s = p.streak();
+            let (st, sc) = if s > 0 { (format!("{s} Siege"), WIN) } else if s < 0 { (format!("{} Niederl.", -s), LOSS) } else { ("–".into(), MUTED) };
+            tile(ui, "Serie", &st, "aktuell", sc);
+        });
+        ui.add_space(8.0);
+        let top = p.top_champs(if narrow { 4 } else { 5 });
+        if !top.is_empty() {
+            section_title(ui, "Meistgespielt (letzte Spiele)");
+            for c in top {
+                ui.horizontal(|ui| {
+                    self.champ_icon(ui, c.champion, 30.0);
+                    ui.label(rt(ddragon::champion_name(c.champion)).size(13.0).color(TEXT));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.label(rt(format!("{:.1} KDA", c.kda())).size(12.0).color(kda_color(c.kda())));
+                        ui.add_space(6.0);
+                        ui.label(rt(format!("{:.0}% · {} Sp.", c.winrate(), c.games)).size(12.0).color(wr_color(c.winrate())));
+                        if let Some((lvl, pts)) = p.mastery_of(c.champion) {
+                            ui.add_space(6.0);
+                            ui.label(rt(format!("M{lvl} {}k", pts / 1000)).size(11.5).color(if pts >= stats::MAIN_THRESHOLD { GOLD } else { MUTED }));
+                        }
+                    });
+                });
+            }
+            ui.add_space(8.0);
+        }
+        section_title(ui, "Letzte Spiele");
+        if p.games.is_empty() {
+            ui.label(rt("Keine Spiele gefunden.").color(MUTED));
+        }
+        let count = if narrow { 12 } else { 20 };
+        for (gi, g) in p.games.iter().take(count).enumerate() {
+            let t_in = self.appear(ui, ("game", p.puuid.clone(), g.game_id, narrow), gi as f64 * 0.035, 0.3);
+            ui.scope(|ui| {
+            ui.multiply_opacity(t_in);
+            let h = 50.0;
+            let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::click());
+            let (col, label) = if g.remake() { (MUTED, "Remake") } else if g.win { (WIN, "Sieg") } else { (LOSS, "Niederlage") };
+            let open = self.open_game == Some(g.game_id) && !narrow;
+            let hv = ui.ctx().animate_bool_with_time(resp.id.with("hover"), resp.hovered() || open, 0.15);
+            let rect = rect.translate(vec2((1.0 - t_in) * 18.0 + hv * 3.0, 0.0));
+            ui.painter().rect_filled(rect, CornerRadius::same(8), alpha(col, (22.0 + hv * 22.0) as u8));
+            if resp.clicked() {
+                if narrow {
+                    let (pu, na) = (p.puuid.clone(), p.name.clone());
+                    self.open_player(&pu, &na, Some(g.game_id));
+                } else if open {
+                    self.open_game = None;
+                } else {
+                    self.open_game = Some(g.game_id);
+                    self.send(Cmd::LoadGame(g.game_id));
+                }
+            }
+            let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+            if open && self.screenshot.is_some() {
+                resp.scroll_to_me(Some(Align::Min));
+            }
+            ui.painter().rect_filled(Rect::from_min_size(rect.min, vec2(4.0, h)), CornerRadius::same(2), col);
+            let mut c = ui.new_child(egui::UiBuilder::new().max_rect(rect.shrink2(vec2(10.0, 5.0))).layout(Layout::left_to_right(Align::Center)));
+            self.champ_icon(&mut c, g.champion, 38.0);
+            c.add_space(4.0);
+            c.allocate_ui_with_layout(vec2(92.0, 40.0), Layout::top_down(Align::Min), |ui| {
+                ui.spacing_mut().item_spacing.y = 1.0;
+                ui.label(rt(label).size(12.5).strong().color(col));
+                ui.add(egui::Label::new(rt(stats::queue_name(g.queue_id, &g.mode)).size(11.0).color(MUTED)).truncate());
+            });
+            c.allocate_ui_with_layout(vec2(78.0, 40.0), Layout::top_down(Align::Min), |ui| {
+                ui.spacing_mut().item_spacing.y = 1.0;
+                ui.label(rt(format!("{}/{}/{}", g.kills, g.deaths, g.assists)).size(13.0).strong().color(TEXT));
+                ui.label(rt(format!("{:.1} KDA", g.kda())).size(11.0).color(kda_color(g.kda())));
+            });
+            if !narrow {
+                c.allocate_ui_with_layout(vec2(74.0, 40.0), Layout::top_down(Align::Min), |ui| {
+                    ui.spacing_mut().item_spacing.y = 1.0;
+                    ui.label(rt(format!("{} CS", g.cs)).size(12.0).color(SUB));
+                    ui.label(rt(format!("{}:{:02} min", g.duration_s / 60, g.duration_s % 60)).size(11.0).color(MUTED));
+                });
+                c.spacing_mut().item_spacing.x = 3.0;
+                for it in g.items.iter().filter(|i| **i > 0).take(7) {
+                    self.item_icon(&mut c, *it, 24.0);
+                }
+            }
+            c.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.label(rt(if open { "▾" } else { "▸" }).size(13.0).color(MUTED));
+                ui.label(rt(ago(g.created_ms)).size(11.0).color(MUTED));
+            });
+            ui.add_space(2.0);
+            if open {
+                self.scoreboard(ui, s, g.game_id, &p.puuid);
+                ui.add_space(6.0);
+            }
+            });
+        }
+    }
+
+    /// Anzeigetafel eines ganzen Spiels: beide Teams mit allen zehn Spielern.
+    fn scoreboard(&mut self, ui: &mut Ui, s: &Shared, game_id: i64, me: &str) {
+        let g = match s.games.get(&game_id) {
+            Some(GameState::Ready(g)) => g.clone(),
+            Some(GameState::Failed) => {
+                ui.label(rt("Dieses Spiel konnte der Client nicht liefern.").size(12.0).color(LOSS));
+                if ui.button(tr("Erneut versuchen")).clicked() {
+                    self.send(Cmd::LoadGame(game_id));
+                }
+                return;
+            }
+            _ => {
+                ui.horizontal(|ui| {
+                    ui.add(egui::Spinner::new().color(MUTED));
+                    ui.label(rt("Lade das ganze Spiel …").size(12.0).color(SUB));
+                });
+                return;
+            }
+        };
+        let max_dmg = g.max_damage() as f32;
+        let mut open: Option<(String, String)> = None;
+        let grow = self.appear(ui, ("board", game_id), 0.0, 0.5);
+        let mut row_i = 0usize;
+        ui.multiply_opacity(grow);
+        ui.add_space((1.0 - grow) * 10.0);
+        Frame::NONE.fill(CARD).corner_radius(8).inner_margin(Margin::same(8)).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(rt(format!("{} · {}:{:02} min · {}", stats::queue_name(g.queue_id, &g.mode), g.duration_s / 60, g.duration_s % 60, ago(g.created_ms))).size(11.5).color(MUTED));
+            for (n, team) in g.teams.iter().enumerate() {
+                let tcol = if team.win { WIN } else { LOSS };
+                let tname = if team.team_id == 200 || n == 1 { "Rotes Team" } else { "Blaues Team" };
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    ui.label(rt(format!("{tname} · {}", if team.win { "Sieg" } else { "Niederlage" })).size(12.5).strong().color(tcol));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.label(rt(format!("{} Schaden", thousands(team.damage()))).size(11.5).color(MUTED));
+                        ui.add_space(8.0);
+                        ui.label(rt(format!("{} Gold", thousands(team.gold()))).size(11.5).color(MUTED));
+                        ui.add_space(8.0);
+                        ui.label(rt(format!("{} Kills", team.kills())).size(11.5).color(MUTED));
+                    });
+                });
+                let team_kills = team.kills().max(1) as f32;
+                for pl in &team.players {
+                    self.drawn.scoreboard_rows += 1;
+                    let h = 36.0;
+                    let row_t = self.appear(ui, ("board_row", game_id, row_i), row_i as f64 * 0.04, 0.3);
+                    row_i += 1;
+                    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::hover());
+                    let rect = rect.translate(vec2((1.0 - row_t) * 16.0, 0.0));
+                    let mine = !me.is_empty() && pl.puuid == me;
+                    ui.painter().rect_filled(rect, CornerRadius::same(6), if mine { alpha(GOLD, 26) } else { alpha(tcol, 12) });
+                    let mut c = ui.new_child(egui::UiBuilder::new().max_rect(rect.shrink2(vec2(6.0, 3.0))).layout(Layout::left_to_right(Align::Center)));
+                    c.spacing_mut().item_spacing.x = 4.0;
+                    let r = self.champ_icon(&mut c, pl.champion, 28.0);
+                    c.painter().text(r.rect.right_bottom() + vec2(-1.0, 0.0), Align2::RIGHT_BOTTOM, tr(&(pl.level.to_string())), FontId::proportional(9.5), TEXT);
+                    c.allocate_ui_with_layout(vec2(14.0, 30.0), Layout::top_down(Align::Min), |ui| {
+                        ui.spacing_mut().item_spacing.y = 1.0;
+                        self.spell_icon(ui, pl.spells.0, 13.0);
+                        self.spell_icon(ui, pl.spells.1, 13.0);
+                    });
+                    c.allocate_ui_with_layout(vec2(150.0, 30.0), Layout::left_to_right(Align::Center), |ui| {
+                        ui.set_min_width(150.0);
+                        let shown = pl.name.split('#').next().unwrap_or(&pl.name).to_string();
+                        let link = ui.add(egui::Label::new(rt(&shown).size(12.5).color(if mine { GOLD } else { TEXT })).truncate().sense(Sense::click()));
+                        self.drawn.player_links += 1;
+                        let link = link.on_hover_text(tr(&(format!("{} – Profil öffnen", pl.name)))).on_hover_cursor(egui::CursorIcon::PointingHand);
+                        if link.clicked() && !mine {
+                            open = Some((pl.puuid.clone(), pl.name.clone()));
+                        }
+                    });
+                    c.spacing_mut().item_spacing.x = 2.0;
+                    for slot in 0..7 {
+                        match pl.items.get(slot) {
+                            Some(it) => {
+                                self.item_icon(&mut c, *it, 20.0);
+                            }
+                            None => {
+                                let (r, _) = c.allocate_exact_size(vec2(20.0, 20.0), Sense::hover());
+                                c.painter().rect_filled(r, CornerRadius::same(4), CARD2);
+                            }
+                        }
+                    }
+                    c.spacing_mut().item_spacing.x = 4.0;
+                    c.add_space(8.0);
+                    c.allocate_ui_with_layout(vec2(70.0, 30.0), Layout::top_down(Align::Center), |ui| {
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        ui.label(rt(format!("{}/{}/{}", pl.kills, pl.deaths, pl.assists)).size(12.0).strong().color(TEXT));
+                        ui.label(rt(format!("{:.2} KDA", pl.kda())).size(10.5).color(kda_color(pl.kda())));
+                    });
+                    c.allocate_ui_with_layout(vec2(62.0, 30.0), Layout::top_down(Align::Center), |ui| {
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        ui.label(rt(format!("{} CS", pl.cs)).size(11.5).color(SUB));
+                        ui.label(rt(format!("{:.0}% KB", (pl.kills + pl.assists) as f32 * 100.0 / team_kills)).size(10.5).color(MUTED));
+                    });
+                    c.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        let (bar, _) = ui.allocate_exact_size(vec2(70.0, 26.0), Sense::hover());
+                        ui.painter().text(bar.center_top() + vec2(0.0, 1.0), Align2::CENTER_TOP, tr(&(thousands(pl.damage))), FontId::proportional(11.5), TEXT);
+                        let track = Rect::from_min_size(pos2(bar.left(), bar.bottom() - 5.0), vec2(bar.width(), 4.0));
+                        ui.painter().rect_filled(track, CornerRadius::same(2), CARD2);
+                        let fill = Rect::from_min_size(track.min, vec2(track.width() * (pl.damage as f32 / max_dmg).clamp(0.0, 1.0) * row_t, 4.0));
+                        ui.painter().rect_filled(fill, CornerRadius::same(2), tcol);
+                    });
+                    ui.add_space(2.0);
+                }
+            }
+        });
+        if let Some((pu, na)) = open {
+            self.open_player(&pu, &na, None);
+        }
+    }
+
+    // ------------------------------------------------------------------
+    /// Platzhalter, solange noch kein Champion feststeht.
+    fn build_placeholder(&mut self, ui: &mut Ui) {
+        self.drawn.build_card = true;
+        card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(rt("Dein Build").size(15.0).strong().color(TEXT));
+            ui.label(rt("Sobald dein Champion feststeht, erscheinen hier Runen, Zauber und Items.").color(MUTED));
+        });
+    }
+
+    // ------------------------------------------------------------------
+    fn page_search(&mut self, ui: &mut Ui, s: &Shared) {
+        section_title(ui, "Spieler suchen");
+        let mut go = false;
+        let hint = format!("Name#TAG (ohne #TAG: #{})", self.default_tag());
+        ui.horizontal(|ui| {
+            let r = ui.add(egui::TextEdit::singleline(&mut self.search_text).hint_text(tr(&(hint))).desired_width(320.0));
+            if std::mem::take(&mut self.focus_search) {
+                r.request_focus();
+            }
+            go |= r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            go |= ui.add(accent_button("Suchen")).clicked();
+        });
+        if go {
+            let q = self.search_text.clone();
+            self.start_search(&q);
+        }
+        let recent = self.settings.recent_searches.clone();
+        if !recent.is_empty() {
+            ui.add_space(6.0);
+            let mut pick = None;
+            ui.horizontal_wrapped(|ui| {
+                ui.label(rt("Zuletzt gesucht:").size(11.5).color(MUTED));
+                for r in &recent {
+                    if ui.add(egui::Button::new(rt(r).size(11.5).color(SUB)).fill(CARD2).corner_radius(10)).clicked() {
+                        pick = Some(r.clone());
+                    }
+                }
+            });
+            if let Some(q) = pick {
+                self.start_search(&q);
+            }
+        }
+        ui.add_space(12.0);
+        if let Some((name, puuid, err)) = &s.search {
+            if let Some(e) = err {
+                ui.label(rt(e).color(LOSS));
+            } else if let Some(p) = puuid {
+                let (p, n) = (p.clone(), name.clone());
+                self.player_detail(ui, s, &p, &n, false);
+            } else {
+                ui.horizontal(|ui| {
+                    ui.add(egui::Spinner::new().color(MUTED));
+                    ui.label(rt(format!("Suche {name} …")).color(SUB));
+                });
+            }
+        }
+        let all: Vec<&Slot> = s.team.iter().chain(s.enemies.iter()).filter(|x| !x.puuid.is_empty()).collect();
+        if !all.is_empty() && s.search.is_none() {
+            section_title(ui, "Aktuelle Mitspieler");
+            for slot in all {
+                self.player_row(ui, s, slot, true);
+            }
+        }
+    }
+
+    fn page_profile(&mut self, ui: &mut Ui, s: &Shared) {
+        if s.me_puuid.is_empty() {
+            section_title(ui, "Mein Profil");
+            ui.label(rt("Verbinde den League-Client, um deine Statistik zu sehen.").color(MUTED));
+            return;
+        }
+        let (p, n) = (s.me_puuid.clone(), s.me_name.clone());
+        self.player_detail(ui, s, &p, &n, false);
+    }
+
+    fn page_build(&mut self, ui: &mut Ui, s: &Shared) {
+        section_title(ui, "Runen & Items");
+        self.game_overview(ui, s);
+        ui.add_space(12.0);
+        card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(rt("So entsteht dein Build").size(15.0).strong().color(TEXT));
+            ui.add_space(4.0);
+            for line in [
+                "Runen & Zauber: Riots eigene Empfehlung für Champion, Rolle und Karte – direkt aus dem Client, immer zum aktuellen Patch.".to_string(),
+                format!("Items: aus echten Spielen berechnet – {} Builds gespeichert (deine Spiele, die letzten Spiele aller Mitspieler und deine LUMA-Daten).", s.item_samples),
+                "Kern-Build = die beliebtesten fertigen Items in Kaufreihenfolge, dazu Stiefel und 3 situative Items (Siegquote als Feinjustierung).".into(),
+                "Gesetzt wird, sobald dein Champion feststeht (nicht beim Hovern). Andere Runenseiten und Item-Sets bleiben unberührt.".into(),
+            ] {
+                ui.label(rt(format!("• {}", crate::i18n::tr(&line))).size(13.0).color(SUB));
+            }
+            if !self.settings.community_url.is_empty() {
+                ui.label(rt("• ARAM: Mayhem: zusätzlich die Statistik deines Community-Servers (nur lesen).").size(13.0).color(SUB));
+            }
+            if let Some(d) = &s.league_dir {
+                ui.add_space(4.0);
+                ui.label(rt(format!("League-Ordner: {d}")).size(11.5).color(MUTED));
+            }
+        });
+    }
+
+    /// Fenstergröße merken (erst wenn sie eine Sekunde gleich bleibt, damit Ziehen nicht ständig speichert).
+    fn remember_window_size(&mut self, ctx: &egui::Context) {
+        if self.screenshot.is_some() {
+            return;
+        }
+        let Some(r) = ctx.input(|i| i.viewport().inner_rect) else { return };
+        if ctx.input(|i| i.viewport().minimized.unwrap_or(false)) {
+            return;
+        }
+        let cur = [r.width().round(), r.height().round()];
+        if cur == self.settings.window_size || cur[0] < 200.0 {
+            self.pending_size = None;
+            return;
+        }
+        match self.pending_size {
+            Some((p, since)) if p == cur => {
+                if since.elapsed().as_secs_f32() >= 1.0 {
+                    self.settings.window_size = cur;
+                    self.settings.save();
+                    self.pending_size = None;
+                } else {
+                    ctx.request_repaint_after(std::time::Duration::from_millis(1100));
+                }
+            }
+            _ => {
+                self.pending_size = Some((cur, Instant::now()));
+                ctx.request_repaint_after(std::time::Duration::from_millis(1100));
+            }
+        }
+    }
+
+    /// Neue Sprache übernehmen: Texte sofort, Spieldaten und News im Hintergrund neu.
+    fn apply_language(&mut self) {
+        crate::i18n::set_language(&self.settings.language);
+        std::thread::spawn(ddragon::load_blocking);
+        std::thread::spawn(crate::gamedata::load_blocking);
+        self.meta.reset_language();
+    }
+
+    fn page_settings(&mut self, ui: &mut Ui) {
+        section_title(ui, "Einstellungen");
+        let mut changed = false;
+        card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                let (rect, _) = ui.allocate_exact_size(vec2(46.0, 46.0), Sense::hover());
+                logo(ui, rect, &self.logo_tex);
+                ui.add_space(6.0);
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    ui.label(rt(format!("LUMA {}", crate::VERSION)).size(18.0).strong().color(TEXT));
+                    ui.label(rt(crate::TAGLINE).size(12.5).color(SUB));
+                    let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default();
+                    ui.label(rt(format!("Programm: {exe}")).size(11.0).color(MUTED));
+                    ui.label(rt(format!("Einstellungen: {}", crate::settings::app_dir().display())).size(11.0).color(MUTED));
+                    ui.label(rt(if self.autostart_on { "Autostart: eingerichtet" } else { "Autostart: aus" }).size(11.0).color(if self.autostart_on { GOOD } else { MUTED }));
+                });
+            });
+        });
+        ui.add_space(10.0);
+        card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(rt("Sprache").size(15.0).strong().color(TEXT));
+            ui.horizontal(|ui| {
+                for (code, name) in crate::i18n::LANGUAGES {
+                    let on = self.settings.language == code;
+                    if ui.selectable_label(on, RichText::new(name).size(13.0)).clicked() && !on {
+                        self.settings.language = code.to_string();
+                        self.apply_language();
+                        changed = true;
+                    }
+                }
+            });
+            ui.label(rt("Gilt sofort für die ganze App; Champion-, Item- und Runennamen werden in der neuen Sprache nachgeladen.").size(11.5).color(MUTED));
+        });
+        ui.add_space(10.0);
+        changed |= self.update_card(ui);
+        ui.add_space(10.0);
+        card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(rt("Starten & Beenden").size(15.0).strong().color(TEXT));
+            changed |= setting_toggle(ui, "LUMA mit dem League-Client automatisch öffnen und schließen", &mut self.settings.auto_launch);
+            ui.label(rt("Öffnet LUMA mit League und schließt es 5 s danach.").size(11.5).color(MUTED));
+        });
+        ui.add_space(10.0);
+        card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(rt("Spiel annehmen").size(15.0).strong().color(TEXT));
+            changed |= setting_toggle(ui, "Spiele automatisch annehmen", &mut self.settings.auto_accept);
+            ui.horizontal(|ui| {
+                ui.label(rt("Verzögerung (Zeit zum selbst Ablehnen)").color(SUB));
+                changed |= ui.add(egui::Slider::new(&mut self.settings.accept_delay, 0.0..=8.0).suffix(" s").step_by(0.5)).changed();
+            });
+            ui.label(rt("Lehnst du selbst ab, wird nie automatisch angenommen.").size(11.5).color(MUTED));
+        });
+        ui.add_space(10.0);
+        card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(rt("Runen, Zauber & Items").size(15.0).strong().color(TEXT));
+            changed |= setting_toggle(ui, "Runenseite automatisch setzen", &mut self.settings.auto_runes);
+            changed |= setting_toggle(ui, "Beschwörerzauber mitsetzen", &mut self.settings.auto_spells);
+            ui.horizontal(|ui| {
+                ui.label(rt("Blitz (Flash) liegt auf").color(SUB));
+                let label = match self.settings.flash_key.as_str() {
+                    "D" => "Taste D",
+                    "F" => "Taste F",
+                    _ => "egal",
+                };
+                egui::ComboBox::from_id_salt("flash").selected_text(rt(label)).show_ui(ui, |ui| {
+                    for (v, l) in [("", "egal"), ("D", "Taste D"), ("F", "Taste F")] {
+                        changed |= ui.selectable_value(&mut self.settings.flash_key, v.to_string(), rt(l)).changed();
+                    }
+                });
+            });
+            changed |= setting_toggle(ui, "Item-Build automatisch in den Shop schreiben", &mut self.settings.auto_items);
+            ui.horizontal(|ui| {
+                ui.label(rt("Art").color(SUB));
+                let label = if self.settings.item_method == "itemset" { "Item-Set im Client" } else { "Empfohlen-Seite im Shop" };
+                egui::ComboBox::from_id_salt("itemmethod").selected_text(rt(label)).width(260.0).show_ui(ui, |ui| {
+                    changed |= ui.selectable_value(&mut self.settings.item_method, "recommended".to_string(), rt("Empfohlen-Seite im Shop")).changed();
+                    changed |= ui.selectable_value(&mut self.settings.item_method, "itemset".to_string(), rt("Item-Set im Client")).changed();
+                });
+            });
+            changed |= setting_toggle(ui, "Aktuelle Runenseite ersetzen, wenn kein Platz frei ist", &mut self.settings.rune_overwrite_current);
+        });
+        ui.add_space(10.0);
+        card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(rt("Mitspieler").size(15.0).strong().color(TEXT));
+            changed |= setting_toggle(ui, "Statistiken aller Mitspieler automatisch laden", &mut self.settings.auto_player_stats);
+            ui.horizontal(|ui| {
+                ui.label(rt("Spiele pro Spieler").color(SUB));
+                changed |= ui.add(egui::Slider::new(&mut self.settings.stats_games, 10..=50)).changed();
+            });
+            ui.label(rt("Die Anzahl wirkt ab dem nächsten Start.").size(11.5).color(MUTED));
+        });
+        ui.add_space(10.0);
+        card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(rt("Verbindung").size(15.0).strong().color(TEXT));
+            ui.horizontal(|ui| {
+                ui.label(rt("Lockfile-Pfad (leer = automatisch)").color(SUB));
+                changed |= ui.add(egui::TextEdit::singleline(&mut self.settings.lockfile_path).desired_width(300.0)).lost_focus();
+            });
+            ui.horizontal(|ui| {
+                ui.label(rt("Community-Server (nur lesen)").color(SUB));
+                changed |= ui.add(egui::TextEdit::singleline(&mut self.settings.community_url).desired_width(300.0)).lost_focus();
+            });
+            ui.horizontal(|ui| {
+                if ui.button(tr("Einstellungen aus LUMA übernehmen")).clicked() {
+                    self.settings.import_luma();
+                    changed = true;
+                }
+            });
+        });
+        if changed {
+            self.save_settings();
+        }
+    }
+
+    fn page_log(&mut self, ui: &mut Ui, s: &Shared) {
+        self.self_check_card(ui);
+        ui.add_space(12.0);
+        section_title(ui, "Protokoll");
+        card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            if s.log.is_empty() {
+                ui.label(rt("Noch keine Ereignisse.").color(MUTED));
+            }
+            for (t, msg) in s.log.iter().take(250) {
+                let a = self.appear(ui, ("log", format!("{t:?}"), msg.len()), 0.0, 0.4);
+                ui.horizontal(|ui| {
+                    ui.multiply_opacity(a);
+                    ui.add_sized([70.0, 18.0], egui::Label::new(rt(since(*t)).size(11.5).color(MUTED)));
+                    let col = if msg.starts_with('✗') { LOSS } else if msg.starts_with('✓') { GOOD } else { SUB };
+                    ui.label(rt(msg).size(12.5).color(col));
+                });
+            }
+        });
+        ui.add_space(8.0);
+        let c = &s.counters;
+        ui.label(
+            rt(format!(
+                "Diese Sitzung: {} angenommen · {} Runenseiten · {} Item-Builds · {} Statistiken geladen",
+                c.accepted, c.rune_pages, c.item_builds, c.stats_loaded
+            ))
+            .size(12.0)
+            .color(MUTED),
+        );
+    }
+
+    /// Selbstprüfung: was sich nur mit dem echten Client prüfen lässt und ob es bei dir klappte.
+    fn self_check_card(&mut self, ui: &mut Ui) {
+        let entries = if self.screenshot.is_some() { crate::checks::demo() } else { crate::checks::cached() };
+        section_title(ui, "Selbstprüfung");
+        card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(rt("LUMA hält bei deinen Spielen fest, ob diese Dinge mit dem echten League-Client geklappt haben (nur Ergebnis und Anzahlen, keine Namen).").size(12.0).color(MUTED));
+            ui.add_space(6.0);
+            for (key, label) in crate::checks::POINTS {
+                self.drawn.self_check_rows += 1;
+                let e = entries.get(key);
+                ui.horizontal(|ui| {
+                    let (sym, col) = match e {
+                        Some(e) if e.ok => ("✓", GOOD),
+                        Some(_) => ("✗", LOSS),
+                        None => ("○", MUTED),
+                    };
+                    // feste, linksbündige Spalten
+                    let cell = |ui: &mut Ui, w: f32, text: RichText| {
+                        ui.allocate_ui_with_layout(vec2(w, 20.0), Layout::left_to_right(Align::Center), |ui| {
+                            ui.set_min_width(w);
+                            ui.add(egui::Label::new(text).truncate());
+                        });
+                    };
+                    cell(ui, 18.0, RichText::new(sym).size(14.0).color(col));
+                    cell(ui, 290.0, rt(label).size(13.0).color(TEXT));
+                    match e {
+                        Some(e) => {
+                            cell(ui, 110.0, rt(crate::checks::ago(e.when)).size(11.5).color(MUTED));
+                            fit_label(ui, &e.detail, 12.0, if e.ok { SUB } else { LOSS });
+                        }
+                        None => {
+                            cell(ui, 110.0, RichText::new("–").size(11.5).color(MUTED));
+                            fit_label(ui, "noch nicht gesehen – wird beim nächsten passenden Spiel geprüft", 12.0, MUTED);
+                        }
+                    }
+                });
+            }
+        });
+    }
+
+    // ------------------------------------------------------------------
+    fn icon(&mut self, ui: &mut Ui, key: &str, url: Option<String>, size: f32, fallback: &str) -> egui::Response {
+        let (rect, resp) = ui.allocate_exact_size(vec2(size, size), Sense::hover());
+        let tex = self.icons.get(key, url);
+        let r = CornerRadius::same((size * 0.18) as u8);
+        ui.painter().rect_filled(rect, r, CARD2);
+        match tex {
+            Some(t) => {
+                egui::Image::from_texture((t.id(), vec2(size, size))).corner_radius(r).paint_at(ui, rect);
+            }
+            None => {
+                ui.painter().rect_stroke(rect, r, Stroke::new(1.0, BORDER), egui::StrokeKind::Inside);
+                if !fallback.is_empty() {
+                    ui.painter().text(rect.center(), Align2::CENTER_CENTER, tr(&(fallback)), FontId::proportional((size * 0.34).max(9.0)), SUB);
+                }
+            }
+        }
+        resp
+    }
+
+    fn champ_icon(&mut self, ui: &mut Ui, champ: i64, size: f32) -> egui::Response {
+        let name = ddragon::champion_name(champ);
+        let initials: String = name.chars().filter(|c| c.is_alphabetic()).take(2).collect();
+        let resp = self.icon(ui, &format!("champ_{champ}"), ddragon::champion_icon_url(champ), size, &initials);
+        resp.on_hover_text(tr(&(name)))
+    }
+    fn item_icon(&mut self, ui: &mut Ui, id: i64, size: f32) -> egui::Response {
+        let r = self.icon(ui, &format!("item_{id}"), Some(ddragon::item_icon_url(id)), size, "");
+        r.on_hover_text(tr(&(ddragon::item_name(id))))
+    }
+    fn rune_icon(&mut self, ui: &mut Ui, id: i64, size: f32) -> egui::Response {
+        let short: String = ddragon::rune_name(id).chars().take(2).collect();
+        self.icon(ui, &format!("rune_{id}"), ddragon::rune_icon_url(id), size, &short)
+    }
+    fn spell_icon(&mut self, ui: &mut Ui, key: i64, size: f32) -> egui::Response {
+        let short: String = ddragon::spell_name(key).chars().take(2).collect();
+        let r = self.icon(ui, &format!("spell_{key}"), ddragon::spell_icon_url(key), size, &short);
+        r.on_hover_text(tr(&(ddragon::spell_name(key))))
+    }
+}
+
+impl eframe::App for App {
+    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+        self.draw(ui);
+        self.remember_window_size(ui.ctx());
+        // Sicherheitsnetz: Änderungen melden sich selbst (Monitor, Symbole);
+        // ansonsten reicht ein Bild pro Sekunde (Uhrzeiten, Wartezeit).
+        ui.ctx().request_repaint_after(std::time::Duration::from_millis(1000));
+    }
+}
+
+// ----------------------------------------------------------------------
+// Bausteine
+
+pub fn setup_style(ctx: &egui::Context) {
+    ctx.set_theme(egui::Theme::Dark);
+    // Hauptschrift etwas größer; Zeilenhöhe und Breiten wachsen mit, das Layout bleibt gleich
+    let mut fonts = egui::FontDefinitions::default();
+    let main: Vec<String> = [egui::FontFamily::Proportional, egui::FontFamily::Monospace].iter().filter_map(|f| fonts.families.get(f).and_then(|v| v.first().cloned())).collect();
+    for name in main {
+        if let Some(fd) = fonts.font_data.get_mut(&name) {
+            let mut d = (**fd).clone();
+            d.tweak.scale *= FONT_SCALE;
+            *fd = std::sync::Arc::new(d);
+        }
+    }
+    ctx.set_fonts(fonts);
+    let mut v = egui::Visuals::dark();
+    v.panel_fill = BG;
+    v.window_fill = CARD;
+    v.extreme_bg_color = Color32::from_rgb(0x0a, 0x0c, 0x10);
+    v.faint_bg_color = CARD;
+    v.widgets.inactive.bg_fill = CARD2;
+    v.widgets.inactive.weak_bg_fill = CARD2;
+    v.widgets.hovered.bg_fill = Color32::from_rgb(0x2a, 0x32, 0x45);
+    v.widgets.hovered.weak_bg_fill = Color32::from_rgb(0x2a, 0x32, 0x45);
+    v.widgets.active.bg_fill = ACCENT;
+    v.selection.bg_fill = Color32::from_rgb(0x4a, 0x30, 0x90);
+    v.selection.stroke = Stroke::new(1.0, ACCENT);
+    v.override_text_color = Some(SUB);
+    ctx.set_visuals_of(egui::Theme::Dark, v);
+    ctx.all_styles_mut(|s| {
+        s.spacing.item_spacing = vec2(8.0, 6.0);
+        s.spacing.button_padding = vec2(12.0, 6.0);
+        s.animation_time = 0.18;
+        for w in [&mut s.visuals.widgets.inactive, &mut s.visuals.widgets.hovered, &mut s.visuals.widgets.active, &mut s.visuals.widgets.noninteractive, &mut s.visuals.widgets.open] {
+            w.corner_radius = CornerRadius::same(8);
+        }
+        s.visuals.widgets.hovered.expansion = 1.5;
+        s.visuals.popup_shadow = egui::Shadow { offset: [0, 8], blur: 24, spread: 0, color: Color32::from_black_alpha(140) };
+    });
+}
+
+/// Das LUMA-Zeichen (dasselbe Bild wie das Programmsymbol) mit leichtem Schein.
+fn logo(ui: &Ui, rect: Rect, tex: &egui::TextureHandle) {
+    ui.painter().rect_filled(rect.expand(3.5), CornerRadius::same(11), alpha(ACCENT, 22));
+    ui.painter().rect_filled(rect.expand(1.5), CornerRadius::same(10), alpha(ACCENT, 40));
+    egui::Image::from_texture((tex.id(), rect.size())).paint_at(ui, rect);
+}
+
+fn card_frame() -> Frame {
+    Frame::NONE
+        .fill(CARD)
+        .corner_radius(12)
+        .inner_margin(Margin::same(14))
+        .stroke(Stroke::new(1.0, Color32::from_rgb(0x23, 0x2a, 0x3a)))
+        .shadow(egui::Shadow { offset: [0, 6], blur: 18, spread: 0, color: Color32::from_black_alpha(70) })
+}
+
+/// Sanft auslaufende Kurve (kubisch).
+pub fn ease_out(t: f32) -> f32 {
+    1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(3)
+}
+
+fn lerp_color(a: Color32, b: Color32, t: f32) -> Color32 {
+    let t = t.clamp(0.0, 1.0);
+    let m = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
+    Color32::from_rgba_unmultiplied(m(a.r(), b.r()), m(a.g(), b.g()), m(a.b(), b.b()), m(a.a(), b.a()))
+}
+
+/// Ruhiger violetter Schein oben im Hauptbereich (fest, kostet keine Bilder).
+fn top_glow(ui: &Ui) {
+    let r = ui.max_rect().expand2(vec2(22.0, 16.0));
+    let h = 220.0_f32.min(r.height());
+    let band = Rect::from_min_size(r.min, vec2(r.width(), h));
+    let mut mesh = egui::Mesh::default();
+    let top_l = alpha(ACCENT, 26);
+    let top_r = alpha(ACCENT, 8);
+    mesh.colored_vertex(band.left_top(), top_l);
+    mesh.colored_vertex(band.right_top(), top_r);
+    mesh.colored_vertex(band.right_bottom(), alpha(ACCENT, 0));
+    mesh.colored_vertex(band.left_bottom(), alpha(ACCENT, 0));
+    mesh.add_triangle(0, 1, 2);
+    mesh.add_triangle(0, 2, 3);
+    ui.painter().add(egui::Shape::mesh(mesh));
+}
+
+/// Bildrate für Daueranimationen (Puls, drehendes Zeichen).
+pub const AMBIENT_MS: u64 = 33;
+
+/// Daueranimationen: etwa 30 Bilder pro Sekunde, auch wenn das LUMA-Fenster nicht
+/// aktiv ist (sonst liefen sie im Hintergrund ruckelnd mit einem Bild pro Sekunde).
+/// Nur ein minimiertes Fenster zeichnet nicht.
+pub fn ambient(ui: &Ui) {
+    if !ui.input(|i| i.viewport().minimized.unwrap_or(false)) {
+        ui.ctx().request_repaint_after(std::time::Duration::from_millis(AMBIENT_MS));
+    }
+}
+
+/// Schrift um diesen Faktor größer als egui-Standard (Person: besser lesbar).
+pub const FONT_SCALE: f32 = 1.12;
+
+/// Kleiner Pfeil: `o` = 0 zeigt nach rechts (zu), 1 nach unten (offen).
+fn chevron(p: &egui::Painter, c: egui::Pos2, o: f32, col: Color32) {
+    let ang = o * std::f32::consts::FRAC_PI_2;
+    let rot = |x: f32, y: f32| c + vec2(x * ang.cos() - y * ang.sin(), x * ang.sin() + y * ang.cos());
+    p.line_segment([rot(-2.0, -4.0), rot(2.0, 0.0)], Stroke::new(1.6, col));
+    p.line_segment([rot(2.0, 0.0), rot(-2.0, 4.0)], Stroke::new(1.6, col));
+}
+
+/// Symbol zum Ein-/Ausklappen der Seitenleiste: Leiste mit Doppelpfeil.
+fn collapse_icon(p: &egui::Painter, c: egui::Pos2, collapsed: bool, col: Color32) {
+    let s = Stroke::new(1.5, col);
+    let r = Rect::from_center_size(c, vec2(16.0, 14.0));
+    p.rect_stroke(r, CornerRadius::same(3), s, egui::StrokeKind::Inside);
+    p.line_segment([pos2(r.left() + 5.0, r.top() + 1.0), pos2(r.left() + 5.0, r.bottom() - 1.0)], s);
+    let d = if collapsed { 1.0 } else { -1.0 };
+    let x = r.left() + 10.5;
+    p.line_segment([pos2(x - d * 1.5, c.y - 3.0), pos2(x + d * 1.5, c.y)], s);
+    p.line_segment([pos2(x + d * 1.5, c.y), pos2(x - d * 1.5, c.y + 3.0)], s);
+}
+
+/// Punkt mit pulsierendem Ring (verbunden / aktiv).
+fn pulse_dot(ui: &Ui, c: egui::Pos2, color: Color32, live: bool) {
+    ui.painter().circle_filled(c, 4.5, color);
+    if live {
+        let t = (ui.input(|i| i.time) % 1.6 / 1.6) as f32;
+        ui.painter().circle_stroke(c, 4.5 + t * 6.0, Stroke::new(1.5, alpha(color, ((1.0 - t) * 200.0) as u8)));
+        ambient(ui);
+    }
+}
+
+fn autostart_present() -> bool {
+    #[cfg(windows)]
+    {
+        crate::autolaunch::autostart_command().is_some()
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
+/// Großes Statusfeld mit Farbverlauf; `live` lässt das Zeichen sich drehen und pulsieren
+/// und zeigt einen laufenden Balken (Suche, Spiel gefunden).
+fn hero_ex(ui: &mut Ui, title: &str, sub: &str, color: Color32, live: bool) {
+    let time = ui.input(|i| i.time) as f32;
+    let bg = ui.painter().add(egui::Shape::Noop);
+    let resp = Frame::NONE.corner_radius(14).inner_margin(Margin::symmetric(22, 20)).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.horizontal(|ui| {
+            let (badge, _) = ui.allocate_exact_size(vec2(58.0, 58.0), Sense::hover());
+            let breathe = if live { 0.5 + 0.5 * (time * 3.2).sin() } else { 0.5 + 0.5 * (time * 1.2).sin() };
+            ui.painter().rect_filled(badge.expand(breathe * 3.0), CornerRadius::same(16), alpha(color, (30.0 + breathe * 40.0) as u8));
+            ui.painter().rect_filled(badge, CornerRadius::same(14), alpha(color, 220));
+            // Raute aus dem LUMA-Zeichen, dreht sich bei laufender Suche
+            let c = badge.center();
+            let ang = if live { time * 1.6 } else { (time * 0.8).sin() * 0.15 };
+            let pts: Vec<egui::Pos2> = (0..4)
+                .map(|k| {
+                    let a = ang + k as f32 * std::f32::consts::FRAC_PI_2;
+                    let r = if k % 2 == 0 { 16.0 } else { 14.0 };
+                    c + vec2(a.sin() * r, -a.cos() * r)
+                })
+                .collect();
+            ui.painter().add(egui::Shape::convex_polygon(pts, Color32::WHITE, Stroke::NONE));
+            ui.painter().circle_filled(c, 5.0, alpha(color, 255));
+            ui.add_space(10.0);
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 3.0;
+                ui.label(rt(if live { "LÄUFT" } else { "STATUS" }).size(11.0).strong().color(alpha(color, 200)));
+                ui.label(rt(title).size(24.0).strong().color(TEXT));
+                ui.label(rt(sub).size(13.5).color(SUB));
+            });
+        });
+        if live {
+            ui.add_space(10.0);
+            let (track, _) = ui.allocate_exact_size(vec2(ui.available_width(), 4.0), Sense::hover());
+            ui.painter().rect_filled(track, CornerRadius::same(2), alpha(color, 35));
+            let w = track.width() * 0.28;
+            let x = track.left() - w + (track.width() + w) * ((time * 0.6) % 1.0);
+            let seg = Rect::from_min_max(pos2(x.max(track.left()), track.top()), pos2((x + w).min(track.right()), track.bottom()));
+            if seg.width() > 0.0 {
+                ui.painter().rect_filled(seg, CornerRadius::same(2), color);
+            }
+        }
+    });
+    let r = resp.response.rect;
+    ambient(ui);
+    // Hintergrund: Karte mit weichem Farbschein von links nach rechts
+    let left = alpha(color, 46);
+    let right = alpha(color, 0);
+    let inner = Rect::from_min_max(pos2(r.left() + 14.0, r.top()), pos2(r.right() - 14.0, r.bottom()));
+    let mut mesh = egui::Mesh::default();
+    mesh.colored_vertex(inner.left_top(), left);
+    mesh.colored_vertex(inner.right_top(), right);
+    mesh.colored_vertex(inner.right_bottom(), right);
+    mesh.colored_vertex(inner.left_bottom(), left);
+    mesh.add_triangle(0, 1, 2);
+    mesh.add_triangle(0, 2, 3);
+    let pulse = if live { (70.0 + 60.0 * (0.5 + 0.5 * (time * 3.2).sin())) as u8 } else { 70 };
+    let shapes = vec![
+        egui::Shape::rect_filled(r, CornerRadius::same(14), CARD),
+        egui::Shape::rect_filled(Rect::from_min_max(r.left_top(), pos2(r.left() + 14.0, r.bottom())), CornerRadius { nw: 14, sw: 14, ne: 0, se: 0 }, left),
+        egui::Shape::mesh(mesh),
+        egui::Shape::rect_stroke(r, CornerRadius::same(14), Stroke::new(1.0, alpha(color, pulse)), egui::StrokeKind::Inside),
+    ];
+    ui.painter().set(bg, egui::Shape::Vec(shapes));
+}
+
+/// Statuspille; `flash` hebt sie nach einem Phasenwechsel kurz hervor, `live` zeigt einen pulsierenden Punkt.
+fn pill_ex(ui: &mut Ui, text: &str, color: Color32, size: f32, flash: f32, live: bool) {
+    Frame::NONE
+        .fill(alpha(color, (38.0 + flash) as u8))
+        .stroke(Stroke::new(1.0, color))
+        .corner_radius(20)
+        .inner_margin(Margin::symmetric(12, 4))
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                if live {
+                    let (r, _) = ui.allocate_exact_size(vec2(12.0, 12.0), Sense::hover());
+                    pulse_dot(ui, r.center(), color, true);
+                }
+                ui.label(rt(text).size(size).strong().color(color));
+            });
+        });
+}
+
+
+fn hero(ui: &mut Ui, title: &str, sub: &str, color: Color32) {
+    hero_ex(ui, title, sub, color, false);
+}
+
+fn section_title(ui: &mut Ui, t: &str) {
+    ui.add_space(4.0);
+    ui.label(rt(tr(t).to_uppercase()).size(12.0).strong().color(MUTED));
+    ui.add_space(2.0);
+}
+
+/// Name eines Spielers mit kleiner Stufe dahinter. Passt beides nicht in die Spalte, wird der
+/// Name erst kleiner geschrieben, dann ohne „#Tag“ gezeigt und erst zuletzt mit „…“ gekürzt;
+/// die Stufe bleibt immer sichtbar. Der ganze Name steht dann im Tooltip.
+fn name_line(ui: &mut Ui, name: &str, level: Option<&str>, color: Color32) {
+    let avail = ui.available_width();
+    let lv_w = level.map(|l| ui.painter().layout_no_wrap(l.to_string(), FontId::proportional(10.5), MUTED).size().x + 6.0).unwrap_or(0.0);
+    let room = (avail - lv_w).max(40.0);
+    let full_w = ui.painter().layout_no_wrap(name.to_string(), FontId::proportional(14.0), color).size().x;
+    let mut shown = name.to_string();
+    let mut size = 14.0;
+    if full_w > room {
+        size = fit_size(ui, name, 14.0, room);
+        let small_w = ui.painter().layout_no_wrap(name.to_string(), FontId::proportional(size), color).size().x;
+        if small_w > room {
+            if let Some((game, _)) = name.split_once('#') {
+                shown = game.to_string();
+                size = fit_size(ui, &shown, 14.0, room);
+            }
+        }
+    }
+    let mut job = egui::text::LayoutJob::default();
+    job.append(&shown, 0.0, egui::TextFormat { font_id: FontId::proportional(size), color, valign: Align::Center, ..Default::default() });
+    job.wrap = egui::text::TextWrapping::truncate_at_width(room);
+    let mut lv_job = egui::text::LayoutJob::default();
+    if let Some(l) = level {
+        lv_job.append(l, 0.0, egui::TextFormat { font_id: FontId::proportional(10.5), color: MUTED, valign: Align::Center, ..Default::default() });
+    }
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 6.0;
+        let r = ui.add(egui::Label::new(job));
+        if shown != name {
+            r.on_hover_text(name);
+        }
+        if level.is_some() {
+            ui.add(egui::Label::new(lv_job));
+        }
+    });
+}
+
+fn team_header(ui: &mut Ui, title: &str, color: Color32, team: &[Slot]) {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 8.0;
+        let (r, _) = ui.allocate_exact_size(vec2(4.0, 18.0), Sense::hover());
+        ui.painter().rect_filled(r, CornerRadius::same(2), color);
+        ui.label(rt(title).size(15.0).strong().color(TEXT));
+        if team.iter().any(|s| s.live.is_some()) {
+            let kills: i64 = team.iter().filter_map(|s| s.live.as_ref()).map(|l| l.kills).sum();
+            ui.label(rt(format!("{kills} Kills")).size(12.5).color(MUTED));
+        }
+    });
+    ui.add_space(4.0);
+}
+
+fn pill(ui: &mut Ui, text: &str, color: Color32, size: f32) {
+    Frame::NONE
+        .fill(alpha(color, 38))
+        .stroke(Stroke::new(1.0, color))
+        .corner_radius(20)
+        .inner_margin(Margin::symmetric(12, 4))
+        .show(ui, |ui| {
+            ui.label(rt(text).size(size).strong().color(color));
+        });
+}
+
+fn chip(ui: &mut Ui, text: &str, color: Color32) {
+    Frame::NONE.fill(alpha(color, 30)).corner_radius(6).inner_margin(Margin::symmetric(7, 3)).show(ui, |ui| {
+        ui.label(rt(text).size(11.0).color(color));
+    });
+}
+
+/// Kleinste Schrift, auf die [`fit_label`] einen zu langen Text verkleinert (Anteil der Größe).
+pub const FIT_MIN: f32 = 0.8;
+
+/// Schriftgröße, mit der `text` in `width` passt: höchstens `size`, mindestens `size * FIT_MIN`.
+pub fn fit_size(ui: &Ui, text: &str, size: f32, width: f32) -> f32 {
+    let w = ui.painter().layout_no_wrap(text.to_string(), FontId::proportional(size), TEXT).size().x;
+    if w <= width || w <= 0.0 { size } else { (size * width / w).max(size * FIT_MIN) }
+}
+
+/// Einzeiliger Text in der verfügbaren Breite: zu lange Texte werden erst etwas kleiner
+/// geschrieben (bis 80 %) und erst danach mit „…“ gekürzt (der ganze Text steht dann im Tooltip).
+pub fn fit_label(ui: &mut Ui, text: &str, size: f32, color: Color32) -> egui::Response {
+    let s = tr(text);
+    let size = fit_size(ui, &s, size, ui.available_width());
+    ui.add(egui::Label::new(RichText::new(s).size(size).color(color)).truncate())
+}
+
+fn stat_col(ui: &mut Ui, big: &str, small: &str, color: Color32, w: f32) {
+    ui.allocate_ui_with_layout(vec2(w, 46.0), Layout::top_down(Align::Center), |ui| {
+        ui.spacing_mut().item_spacing.y = 1.0;
+        ui.add_space(5.0);
+        ui.label(rt(big).size(15.0).strong().color(color));
+        ui.label(rt(small).size(10.5).color(MUTED));
+    });
+}
+
+fn tile(ui: &mut Ui, label: &str, big: &str, small: &str, color: Color32) {
+    Frame::NONE.fill(CARD).corner_radius(10).inner_margin(Margin::symmetric(12, 8)).show(ui, |ui| {
+        ui.set_min_width(110.0);
+        ui.vertical(|ui| {
+            ui.label(rt(label).size(11.0).color(MUTED));
+            ui.label(rt(big).size(20.0).strong().color(color));
+            ui.label(rt(small).size(10.5).color(SUB));
+        });
+    });
+}
+
+fn accent_button(text: &str) -> egui::Button<'static> {
+    egui::Button::new(rt(text.to_string()).size(13.5).strong().color(Color32::WHITE)).fill(ACCENT).corner_radius(8)
+}
+
+fn setting_toggle(ui: &mut Ui, label: &str, value: &mut bool) -> bool {
+    let mut changed = false;
+    ui.horizontal(|ui| {
+        changed = toggle(ui, value).changed();
+        ui.label(rt(label).color(SUB));
+    });
+    changed
+}
+
+/// Kippschalter (an/aus).
+pub fn toggle(ui: &mut Ui, on: &mut bool) -> egui::Response {
+    let size = vec2(36.0, 20.0);
+    let (rect, mut resp) = ui.allocate_exact_size(size, Sense::click());
+    if resp.clicked() {
+        *on = !*on;
+        resp.mark_changed();
+    }
+    let t = ui.ctx().animate_bool_responsive(resp.id, *on);
+    let h = ui.ctx().animate_bool_with_time(resp.id.with("h"), resp.hovered(), 0.12);
+    if t > 0.0 {
+        ui.painter().rect_filled(rect.expand(2.5 * t), CornerRadius::same(12), alpha(ACCENT, (t * 35.0) as u8));
+    }
+    ui.painter().rect_filled(rect, CornerRadius::same(10), lerp_color(Color32::from_rgb(0x3a, 0x42, 0x56), ACCENT, t));
+    let x = egui::lerp((rect.left() + 10.0)..=(rect.right() - 10.0), t);
+    ui.painter().circle_filled(pos2(x, rect.center().y), 7.0 + h, Color32::WHITE);
+    resp
+}
+
+fn wr_color(wr: f32) -> Color32 {
+    if wr >= 60.0 {
+        GOOD
+    } else if wr >= 50.0 {
+        WIN
+    } else if wr >= 45.0 {
+        SUB
+    } else {
+        LOSS
+    }
+}
+
+fn kda_color(k: f32) -> Color32 {
+    if k >= 4.0 {
+        GOLD
+    } else if k >= 3.0 {
+        GOOD
+    } else if k >= 2.0 {
+        SUB
+    } else {
+        LOSS
+    }
+}
+
+fn avg(sum: i64, n: usize) -> f32 {
+    if n == 0 {
+        0.0
+    } else {
+        sum as f32 / n as f32
+    }
+}
+
+pub fn ago(ms: i64) -> String {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0);
+    let mins = ((now - ms) / 60_000).max(0);
+    if mins < 60 {
+        format!("vor {mins} min")
+    } else if mins < 60 * 24 {
+        format!("vor {} Std", mins / 60)
+    } else {
+        format!("vor {} Tg", mins / 60 / 24)
+    }
+}
+
+fn since(t: Instant) -> String {
+    let s = t.elapsed().as_secs();
+    if s < 60 {
+        format!("vor {s} s")
+    } else if s < 3600 {
+        format!("vor {} min", s / 60)
+    } else {
+        format!("vor {} Std", s / 3600)
+    }
+}
+
+/// 12345 → "12.345"
+fn thousands(n: i64) -> String {
+    let s = n.abs().to_string();
+    let mut out = String::new();
+    for (i, ch) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i) % 3 == 0 {
+            out.push('.');
+        }
+        out.push(ch);
+    }
+    if n < 0 { format!("-{out}") } else { out }
+}

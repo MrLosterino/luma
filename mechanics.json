@@ -1,0 +1,1054 @@
+{
+  "version": 1,
+  "values": [
+    {
+      "name": "accept delay default",
+      "group": "auto-accept",
+      "value": 0,
+      "unit": "s",
+      "source": "LUMA config.json (accept_delay); Blitz nimmt ohne Verzögerung an"
+    },
+    {
+      "name": "accept delay maximum",
+      "group": "auto-accept",
+      "value": 8,
+      "unit": "s",
+      "source": "LUMA monitor.py (Begrenzung 0–8 s)"
+    },
+    {
+      "name": "accept only when own response is",
+      "group": "auto-accept",
+      "value": "None",
+      "source": "LUMA monitor.py: nie eine eigene Ablehnung überschreiben"
+    },
+    {
+      "name": "poll ready check",
+      "group": "timing",
+      "value": 0.25,
+      "unit": "s",
+      "estimated": true
+    },
+    {
+      "name": "poll champ select",
+      "group": "timing",
+      "value": 0.5,
+      "unit": "s",
+      "estimated": true
+    },
+    {
+      "name": "poll idle",
+      "group": "timing",
+      "value": 1.0,
+      "unit": "s",
+      "source": "LUMA monitor.py (1-s-Takt)"
+    },
+    {
+      "name": "poll in-game live scores",
+      "group": "timing",
+      "value": 5.0,
+      "unit": "s",
+      "estimated": true
+    },
+    {
+      "name": "poll while disconnected",
+      "group": "timing",
+      "value": 3.0,
+      "unit": "s",
+      "estimated": true
+    },
+    {
+      "name": "client process name",
+      "group": "connection",
+      "value": "LeagueClientUx.exe",
+      "source": "LUMA lcu_client.py; matched like Blitz util::findProcessId @ blitz_core.node 0x180040be0 (exact name)"
+    },
+    {
+      "name": "process probe interval",
+      "group": "connection",
+      "value": 1,
+      "unit": "s",
+      "source": "blitz_core.node 0x18004ca20: WMI __InstanceOperationEvent WITHIN 1"
+    },
+    {
+      "name": "process open access mask",
+      "group": "connection",
+      "value": 1040,
+      "source": "blitz_core.node 0x180023320: OpenProcess(0x410)"
+    },
+    {
+      "name": "PEB process parameters offset",
+      "group": "connection",
+      "value": 32,
+      "unit": "bytes",
+      "source": "blitz_core.node 0x180023320: PEB+0x20"
+    },
+    {
+      "name": "command line length offset",
+      "group": "connection",
+      "value": 112,
+      "unit": "bytes",
+      "source": "blitz_core.node 0x180023320: ProcessParameters+0x70"
+    },
+    {
+      "name": "command line buffer offset",
+      "group": "connection",
+      "value": 120,
+      "unit": "bytes",
+      "source": "blitz_core.node 0x180023320: ProcessParameters+0x78"
+    },
+    {
+      "name": "tcp table class",
+      "group": "connection",
+      "value": 3,
+      "source": "blitz_core.node 0x1800222b0: GetExtendedTcpTable(AF_INET, TCP_TABLE_OWNER_PID_LISTENER)"
+    },
+    {
+      "name": "port not found value",
+      "group": "connection",
+      "value": -1,
+      "source": "blitz_core.node 0x1800973d8 (f64 -1.0) returned by 0x1800222b0"
+    },
+    {
+      "name": "client request timeout",
+      "group": "connection",
+      "value": 3,
+      "unit": "s",
+      "source": "LUMA lcu_client.py"
+    },
+    {
+      "name": "client slow request timeout",
+      "group": "connection",
+      "value": 20,
+      "unit": "s",
+      "source": "LUMA lcu_client.py (Match-Historie)"
+    },
+    {
+      "name": "live client timeout",
+      "group": "connection",
+      "value": 2,
+      "unit": "s",
+      "source": "LUMA live_client.py"
+    },
+    {
+      "name": "live client port",
+      "group": "connection",
+      "value": 2999,
+      "source": "Riot Live Client Data API (LUMA live_client.py)"
+    },
+    {
+      "name": "apply settle time",
+      "group": "builds",
+      "value": 1.0,
+      "unit": "s",
+      "estimated": true
+    },
+    {
+      "name": "rune page prefix",
+      "group": "builds",
+      "value": "Rift: ",
+      "estimated": true
+    },
+    {
+      "name": "rune page name max length",
+      "group": "builds",
+      "value": 25,
+      "unit": "chars",
+      "source": "LUMA builds.py"
+    },
+    {
+      "name": "item file sortrank",
+      "group": "builds",
+      "value": 1000000000,
+      "source": "Blitz items.js (Recommended-Datei, priority true)"
+    },
+    {
+      "name": "item file folder",
+      "group": "builds",
+      "value": "Config/Global/Recommended",
+      "source": "Blitz items.js"
+    },
+    {
+      "name": "item minimum gold",
+      "group": "items",
+      "value": 900,
+      "unit": "gold",
+      "source": "LUMA item_builds.py"
+    },
+    {
+      "name": "item score formula",
+      "group": "items",
+      "value": "games * (0.75 + 0.5 * (wins + 2.5) / (games + 5))",
+      "source": "LUMA item_builds.py"
+    },
+    {
+      "name": "core items",
+      "group": "items",
+      "value": 3,
+      "source": "LUMA item_builds.py"
+    },
+    {
+      "name": "situational items",
+      "group": "items",
+      "value": 3,
+      "source": "LUMA item_builds.py"
+    },
+    {
+      "name": "min champion games before similar champions",
+      "group": "items",
+      "value": 3,
+      "source": "LUMA item_builds.py"
+    },
+    {
+      "name": "own champion weight when mixing",
+      "group": "items",
+      "value": 3,
+      "source": "LUMA item_builds.py"
+    },
+    {
+      "name": "starter items summoners rift",
+      "group": "items",
+      "value": "2003, 2055, 3340",
+      "estimated": true
+    },
+    {
+      "name": "starter items aram",
+      "group": "items",
+      "value": "2003",
+      "estimated": true
+    },
+    {
+      "name": "mastery main threshold",
+      "group": "stats",
+      "value": 200000,
+      "unit": "points",
+      "source": "LUMA player_info.py"
+    },
+    {
+      "name": "remake maximum duration",
+      "group": "stats",
+      "value": 300,
+      "unit": "s",
+      "source": "LUMA stats.py"
+    },
+    {
+      "name": "games per player",
+      "group": "stats",
+      "value": 20,
+      "estimated": true
+    },
+    {
+      "name": "parallel stats loaders",
+      "group": "stats",
+      "value": 3,
+      "estimated": true
+    },
+    {
+      "name": "community cache max age",
+      "group": "items",
+      "value": 30,
+      "unit": "min",
+      "estimated": true
+    },
+    {
+      "name": "mode group ARAM Mayhem queue",
+      "group": "modes",
+      "value": 2400,
+      "source": "LUMA builds.py / community.py"
+    },
+    {
+      "name": "mode group ARAM queue",
+      "group": "modes",
+      "value": 450,
+      "source": "LUMA builds.py"
+    },
+    {
+      "name": "mode group Summoners Rift map",
+      "group": "modes",
+      "value": 11,
+      "source": "LUMA builds.py"
+    },
+    {
+      "name": "mode group Arena queue",
+      "group": "modes",
+      "value": "1700, 1710",
+      "source": "LUMA builds.py"
+    },
+    {
+      "name": "client watch interval",
+      "group": "autolaunch",
+      "value": 1,
+      "unit": "s",
+      "source": "blitz_core.node 0x18004ca20 (WMI __InstanceOperationEvent WITHIN 1)"
+    },
+    {
+      "name": "client process name",
+      "group": "autolaunch",
+      "value": "LeagueClientUx.exe",
+      "source": "blitz_core.node 0x180040be0 caller / LUMA lockfile logic"
+    },
+    {
+      "name": "close after client gone",
+      "group": "autolaunch",
+      "value": 5,
+      "unit": "s",
+      "estimated": true
+    },
+    {
+      "name": "autostart entry name",
+      "group": "autolaunch",
+      "value": "LUMA Companion",
+      "estimated": true
+    },
+    {
+      "name": "open only on new client start",
+      "group": "autolaunch",
+      "value": true,
+      "estimated": true
+    },
+    {
+      "name": "recent searches kept",
+      "group": "search",
+      "value": 8,
+      "estimated": true
+    },
+    {
+      "name": "game detail endpoint",
+      "group": "search",
+      "value": "/lol-match-history/v1/games/{id}",
+      "source": "League client local API (LCU)"
+    },
+    {
+      "name": "kill participation",
+      "group": "search",
+      "value": "(kills + assists) / team kills",
+      "source": "Blitz game view (reference picture-10, KP column)"
+    },
+    {
+      "name": "app version",
+      "group": "app",
+      "value": "3.2.3",
+      "source": "Cargo.toml (shown in title, sidebar, settings, exe version info)"
+    },
+    {
+      "name": "games per history request",
+      "group": "profile",
+      "value": 20,
+      "source": "League client /lol-match-history/v1/products/lol/{puuid}/matches: always the newest 20, begIndex ignored (checked with --lcu-check on the real client, 2026-12-06)"
+    },
+    {
+      "name": "profile games",
+      "group": "profile",
+      "value": 20,
+      "estimated": true,
+      "source": "stats.rs HISTORY_CHUNK (client limit) plus own-game archive"
+    },
+    {
+      "name": "profile whole games loaded",
+      "group": "profile",
+      "value": 20,
+      "estimated": true
+    },
+    {
+      "name": "more games per click",
+      "group": "profile",
+      "value": 15,
+      "estimated": true
+    },
+    {
+      "name": "recently played with minimum games",
+      "group": "profile",
+      "value": 2,
+      "estimated": true
+    },
+    {
+      "name": "recently played with shown",
+      "group": "profile",
+      "value": 5,
+      "estimated": true
+    },
+    {
+      "name": "top champions shown",
+      "group": "profile",
+      "value": 5,
+      "source": "Blitz profile Champion Performance (reference picture-3)"
+    },
+    {
+      "name": "cs per minute",
+      "group": "profile",
+      "value": "(minions + neutral) / (duration / 60)",
+      "source": "OP.GG / Blitz match cards (reference pictures 3 and 5)"
+    },
+    {
+      "name": "gold per minute",
+      "group": "profile",
+      "value": "goldEarned / (duration / 60)",
+      "source": "Blitz match card GPM (reference picture-3)"
+    },
+    {
+      "name": "damage per minute",
+      "group": "profile",
+      "value": "totalDamageDealtToChampions / (duration / 60)",
+      "source": "Blitz match card DPM (reference picture-3)"
+    },
+    {
+      "name": "role source",
+      "group": "profile",
+      "value": "timeline.lane + timeline.role",
+      "source": "League client match history"
+    },
+    {
+      "name": "lp history max points",
+      "group": "lp_history",
+      "value": 500,
+      "estimated": true
+    },
+    {
+      "name": "lp per tier",
+      "group": "lp_history",
+      "value": 400,
+      "source": "4 divisions x 100 LP (League ranked rules)"
+    },
+    {
+      "name": "lp per division",
+      "group": "lp_history",
+      "value": 100,
+      "source": "League ranked rules"
+    },
+    {
+      "name": "apex score base",
+      "group": "lp_history",
+      "value": 2800,
+      "estimated": true
+    },
+    {
+      "name": "lp history file",
+      "group": "lp_history",
+      "value": "%APPDATA%\\LUMA Companion\\lp_history.json",
+      "estimated": true
+    },
+    {
+      "name": "league folder search order",
+      "group": "discovery",
+      "value": "remembered, running process, RiotClientInstalls.json, uninstall registry, fixed drives",
+      "estimated": true
+    },
+    {
+      "name": "accent colour",
+      "group": "look",
+      "value": "#8c5cff",
+      "estimated": true
+    },
+    {
+      "name": "page transition",
+      "group": "look",
+      "value": 0.28,
+      "unit": "s",
+      "estimated": true
+    },
+    {
+      "name": "card appear stagger",
+      "group": "look",
+      "value": 0.035,
+      "unit": "s",
+      "source": "estimated; ui.rs appear(): stagger halved and capped at 0.15 s (person: animations too slow)",
+      "estimated": true
+    },
+    {
+      "name": "ambient animation frame interval",
+      "group": "performance",
+      "value": 33,
+      "unit": "ms",
+      "source": "ui.rs AMBIENT_MS; runs focused or not"
+    },
+    {
+      "name": "ambient animation when window not focused",
+      "group": "performance",
+      "value": "on (33 ms); off only when minimized",
+      "source": "ui.rs ambient(); person: animations lagged while not tabbed in"
+    },
+    {
+      "name": "idle safety redraw interval",
+      "group": "performance",
+      "value": 1000,
+      "unit": "ms",
+      "source": "ui.rs App::ui"
+    },
+    {
+      "name": "background worker wait",
+      "group": "performance",
+      "value": "blocking queue (no polling)",
+      "source": "queue.rs WorkQueue"
+    },
+    {
+      "name": "refresh done tick",
+      "group": "look",
+      "value": 2.0,
+      "unit": "s",
+      "source": "profile.rs refresh_button"
+    },
+    {
+      "name": "tier list minimum games",
+      "group": "meta",
+      "value": 3,
+      "unit": "games",
+      "source": "meta.rs MIN_TIER_GAMES"
+    },
+    {
+      "name": "tier list smoothing prior",
+      "group": "meta",
+      "value": 10,
+      "unit": "games",
+      "estimated": true,
+      "source": "meta.rs PRIOR_GAMES (win rate pulled toward the mode average)"
+    },
+    {
+      "name": "tier S above mode average",
+      "group": "meta",
+      "value": 4.0,
+      "unit": "percentage points",
+      "estimated": true,
+      "source": "meta.rs TIER_EDGES"
+    },
+    {
+      "name": "tier A above mode average",
+      "group": "meta",
+      "value": 1.5,
+      "unit": "percentage points",
+      "estimated": true,
+      "source": "meta.rs TIER_EDGES"
+    },
+    {
+      "name": "tier C below mode average",
+      "group": "meta",
+      "value": -1.5,
+      "unit": "percentage points",
+      "estimated": true,
+      "source": "meta.rs TIER_EDGES"
+    },
+    {
+      "name": "tier D below mode average",
+      "group": "meta",
+      "value": -4.0,
+      "unit": "percentage points",
+      "estimated": true,
+      "source": "meta.rs TIER_EDGES"
+    },
+    {
+      "name": "augment minimum games",
+      "group": "meta",
+      "value": 1,
+      "unit": "games",
+      "source": "meta.rs MIN_AUGMENT_GAMES"
+    },
+    {
+      "name": "augment smoothing prior",
+      "group": "meta",
+      "value": 4,
+      "unit": "games",
+      "estimated": true,
+      "source": "meta.rs AUGMENT_PRIOR"
+    },
+    {
+      "name": "augments shown per rarity",
+      "group": "meta",
+      "value": 8,
+      "unit": "cards",
+      "source": "pages.rs AUGMENTS_PER_RARITY"
+    },
+    {
+      "name": "game data refresh",
+      "group": "meta",
+      "value": 24,
+      "unit": "h",
+      "source": "gamedata.rs REFRESH_HOURS (CommunityDragon cache)"
+    },
+    {
+      "name": "tft components",
+      "group": "meta",
+      "value": 10,
+      "unit": "items",
+      "source": "CommunityDragon tft/de_de.json (TFT_Item_* / DA_Component_*)"
+    },
+    {
+      "name": "patch notes listed",
+      "group": "news",
+      "value": 12,
+      "unit": "articles",
+      "source": "news.rs LIST_MAX"
+    },
+    {
+      "name": "auto ban default",
+      "group": "pick-ban",
+      "value": "off",
+      "source": "settings.rs (opt-in)"
+    },
+    {
+      "name": "auto pick default",
+      "group": "pick-ban",
+      "value": "off",
+      "source": "settings.rs (opt-in)"
+    },
+    {
+      "name": "pick lock default",
+      "group": "pick-ban",
+      "value": "on",
+      "source": "settings.rs pick_lock"
+    },
+    {
+      "name": "pick lock delay default",
+      "group": "pick-ban",
+      "value": 3.0,
+      "unit": "s",
+      "estimated": true,
+      "source": "settings.rs pick_lock_delay"
+    },
+    {
+      "name": "pick lock delay maximum",
+      "group": "pick-ban",
+      "value": 10.0,
+      "unit": "s",
+      "source": "pages.rs slider"
+    },
+    {
+      "name": "install folder",
+      "group": "installer",
+      "value": "%LOCALAPPDATA%\\Programs\\LUMA",
+      "source": "installer/src/main.rs default_dir (per-user)"
+    },
+    {
+      "name": "uninstall file removal delay",
+      "group": "installer",
+      "value": 2,
+      "unit": "s",
+      "estimated": true,
+      "source": "uninstall.rs (ping -n 3 = about 2 s)"
+    },
+    {
+      "name": "own game archive max",
+      "group": "profile",
+      "value": 300,
+      "unit": "games",
+      "source": "archive.rs ARCHIVE_MAX"
+    },
+    {
+      "name": "fade-in memory",
+      "group": "look",
+      "value": 1,
+      "unit": "frame",
+      "source": "ui.rs draw(): kept if drawn in the previous frame"
+    },
+    {
+      "name": "sidebar width unfolded",
+      "group": "look",
+      "value": 224,
+      "unit": "px",
+      "source": "ui.rs draw(): Panel::left exact_size"
+    },
+    {
+      "name": "sidebar width folded",
+      "group": "look",
+      "value": 64,
+      "unit": "px",
+      "source": "ui.rs draw(): 224 - 160 when nav_collapsed"
+    },
+    {
+      "name": "sidebar fold animation",
+      "group": "look",
+      "value": 0.2,
+      "unit": "s",
+      "source": "estimated (chosen to feel quick; ui.rs animate_bool_with_time)"
+    },
+    {
+      "name": "sidebar main entries",
+      "group": "look",
+      "value": 5,
+      "unit": "entries",
+      "source": "person's request: only the most important items; ui.rs sidebar()"
+    },
+    {
+      "name": "live two-column minimum width",
+      "group": "look",
+      "value": 500,
+      "unit": "px",
+      "source": "ui.rs page_live(): a player row with all values needs about 490 px"
+    },
+    {
+      "name": "today card break hint",
+      "group": "profile",
+      "value": 3,
+      "unit": "losses in a row",
+      "source": "estimated (profile.rs TILT_LOSSES)"
+    },
+    {
+      "name": "today card form icons",
+      "group": "profile",
+      "value": 12,
+      "unit": "games",
+      "source": "profile.rs today_card(): take(12)"
+    },
+    {
+      "name": "today card LP queue",
+      "group": "profile",
+      "value": 420,
+      "unit": "queue id",
+      "source": "Riot queue id for Ranked Solo/Duo (stats.rs queue_name)"
+    },
+    {
+      "name": "fade-in maximum duration",
+      "group": "look",
+      "value": 0.24,
+      "unit": "s",
+      "source": "ui.rs appear(): duration × 0.6, clamped 0.08–0.24 s (person: animations lag and take too long)",
+      "estimated": true
+    },
+    {
+      "name": "fade-in maximum stagger",
+      "group": "look",
+      "value": 0.15,
+      "unit": "s",
+      "source": "ui.rs appear(): delay × 0.5, at most 0.15 s",
+      "estimated": true
+    },
+    {
+      "name": "counting number follow time",
+      "group": "look",
+      "value": 0.25,
+      "unit": "s",
+      "source": "ui.rs count()",
+      "estimated": true
+    },
+    {
+      "name": "default window size",
+      "group": "window",
+      "value": "1520 × 940",
+      "unit": "points",
+      "source": "main.rs window_size(); person: window a bit small",
+      "estimated": true
+    },
+    {
+      "name": "minimum window size",
+      "group": "window",
+      "value": "980 × 620",
+      "unit": "points",
+      "source": "main.rs with_min_inner_size"
+    },
+    {
+      "name": "window margin to screen work area",
+      "group": "window",
+      "value": 40,
+      "unit": "points",
+      "source": "main.rs window_size()",
+      "estimated": true
+    },
+    {
+      "name": "window size save delay",
+      "group": "window",
+      "value": 1.0,
+      "unit": "s",
+      "source": "ui.rs remember_window_size()",
+      "estimated": true
+    },
+    {
+      "name": "profile left column share",
+      "group": "window",
+      "value": 0.3,
+      "unit": "of width (330–440 px)",
+      "source": "profile.rs profile_overview()",
+      "estimated": true
+    },
+    {
+      "name": "overview banner height",
+      "group": "overview",
+      "value": 104,
+      "unit": "px",
+      "source": "overview.rs champion_banner(); layout after the old LUMA (picture 18)",
+      "estimated": true
+    },
+    {
+      "name": "overview splash share",
+      "group": "overview",
+      "value": 0.68,
+      "unit": "of banner width",
+      "source": "overview.rs champion_banner()",
+      "estimated": true
+    },
+    {
+      "name": "overview splash URL",
+      "group": "overview",
+      "value": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/<Id>_0.jpg",
+      "source": "Riot Data Dragon"
+    },
+    {
+      "name": "overview two cards from",
+      "group": "overview",
+      "value": 760,
+      "unit": "px",
+      "source": "overview.rs TWO_COLUMNS_FROM",
+      "estimated": true
+    },
+    {
+      "name": "overview build card share",
+      "group": "overview",
+      "value": 0.46,
+      "unit": "of width",
+      "source": "overview.rs game_overview()",
+      "estimated": true
+    },
+    {
+      "name": "overview augments per rarity",
+      "group": "overview",
+      "value": 5,
+      "unit": "augments",
+      "source": "overview.rs OVERVIEW_AUGMENTS (old LUMA showed about 5 per column)",
+      "estimated": true
+    },
+    {
+      "name": "overview augment columns from",
+      "group": "overview",
+      "value": 600,
+      "unit": "px card width",
+      "source": "overview.rs overview_augments()",
+      "estimated": true
+    },
+    {
+      "name": "overview runes card modes",
+      "group": "overview",
+      "value": "SR only",
+      "source": "person: for ARAM runes don't matter; overview.rs game_overview()"
+    },
+    {
+      "name": "overview augments card modes",
+      "group": "overview",
+      "value": "KIWI (ARAM: Mayhem)",
+      "source": "overview.rs game_overview(); builds::mode_group queue 2400"
+    },
+    {
+      "name": "augment chip width",
+      "group": "look",
+      "value": 176,
+      "unit": "px",
+      "source": "pages.rs augment_chip(); names shortened with … (picture 19)",
+      "estimated": true
+    },
+    {
+      "name": "in-game roster re-read",
+      "group": "timing",
+      "value": 15,
+      "unit": "s (until 10 players)",
+      "source": "monitor.rs update_game() roster_due",
+      "estimated": true
+    },
+    {
+      "name": "statistics loaded at once",
+      "group": "timing",
+      "value": 5,
+      "unit": "players",
+      "source": "monitor.rs STATS_WORKERS (was 3)",
+      "estimated": true
+    },
+    {
+      "name": "languages",
+      "group": "app",
+      "value": "de, en",
+      "source": "i18n.rs LANGUAGES; person asked for EN and DE; installer and uninstall dialogs too"
+    },
+    {
+      "name": "translation cache limit",
+      "group": "app",
+      "value": 6000,
+      "unit": "texts",
+      "source": "i18n.rs tr()",
+      "estimated": true
+    },
+    {
+      "name": "installer full test checks",
+      "group": "installer",
+      "value": 11,
+      "unit": "checks",
+      "source": "installer main.rs test_full(); shots/installer-test-full.txt (all OK, 6 Dec 2026)"
+    },
+    {
+      "name": "font scale",
+      "group": "look",
+      "value": 1.12,
+      "unit": "x",
+      "source": "estimated; ui.rs FONT_SCALE (person: text a bit larger, layout unchanged)",
+      "estimated": true
+    },
+    {
+      "name": "default language without saved choice",
+      "group": "app",
+      "value": "Windows display language (de if German, else en)",
+      "source": "settings.rs system_language()"
+    },
+    {
+      "name": "translation pattern depth",
+      "group": "app",
+      "value": 8,
+      "unit": "levels",
+      "source": "i18n.rs translate()",
+      "estimated": true
+    },
+    {
+      "name": "untranslated German texts in English (all pages)",
+      "group": "app",
+      "value": 0,
+      "unit": "texts",
+      "source": "LUMA_I18N_MISSES check, 6 Dec 2026"
+    },
+    {
+      "name": "installer languages",
+      "group": "installer",
+      "value": "de, en (switch at top right)",
+      "source": "installer main.rs t(), EN"
+    },
+    {
+      "name": "smallest size for too long texts",
+      "group": "look",
+      "value": 0.8,
+      "unit": "x",
+      "source": "estimated; ui.rs FIT_MIN (picture 24: texts too long)",
+      "estimated": true
+    },
+    {
+      "name": "player name column width",
+      "group": "look",
+      "value": "110-240 px (row width minus number columns minus 96 px)",
+      "source": "estimated; ui.rs player_row_inner name_w",
+      "estimated": true
+    },
+    {
+      "name": "player level always visible",
+      "group": "look",
+      "value": true,
+      "source": "ui.rs name_line(): name shrinks, then drops #tag, then …"
+    },
+    {
+      "name": "version",
+      "group": "version",
+      "value": "3.2.3",
+      "source": "Cargo.toml"
+    },
+    {
+      "name": "largest update file",
+      "group": "updates",
+      "value": 200,
+      "unit": "MB",
+      "source": "estimated; update.rs MAX_BYTES (LUMA.exe is about 14 MB, LUMA-Setup.exe about 26 MB)",
+      "estimated": true
+    },
+    {
+      "name": "wait for old window after update",
+      "group": "updates",
+      "value": 20,
+      "unit": "s",
+      "source": "estimated; autolaunch.rs wait_for_lock",
+      "estimated": true
+    },
+    {
+      "name": "helper checks for update stamp every",
+      "group": "updates",
+      "value": 5,
+      "unit": "s",
+      "source": "autolaunch.rs run_watcher (same 5 s as the settings check)"
+    },
+    {
+      "name": "check update source at start",
+      "group": "updates",
+      "value": true,
+      "source": "settings.rs update_auto default"
+    },
+    {
+      "name": "same version: prefer program file over installer",
+      "group": "updates",
+      "value": true,
+      "source": "update.rs check_source"
+    },
+    {
+      "name": "oldest version that can be found as update",
+      "group": "updates",
+      "value": "3.2.0",
+      "source": "update.rs BUILD_MARK (first version with a version mark)"
+    },
+    {
+      "name": "update apply test",
+      "group": "updates",
+      "value": "exe 3.2.9 and setup 3.2.8 applied to temp copies, 6 Dec 2026",
+      "source": "--update-apply-test runs"
+    },
+    {
+      "name": "self-check points",
+      "group": "self-check",
+      "value": 7,
+      "source": "checks.rs POINTS"
+    },
+    {
+      "name": "self-check keeps success after later failure",
+      "group": "self-check",
+      "value": true,
+      "source": "checks.rs record()"
+    },
+    {
+      "name": "stat shards shown as",
+      "group": "runes",
+      "value": "names (no pictures)",
+      "source": "overview.rs overview_runes; Data Dragon runesReforged has no stat shard icons"
+    },
+    {
+      "name": "open window checks for outside update every",
+      "group": "updates",
+      "value": 2,
+      "unit": "s",
+      "source": "estimated; ui.rs update_tick update_poll",
+      "estimated": true
+    },
+    {
+      "name": "installer suggests shared setup folder as update folder",
+      "group": "installer",
+      "value": true,
+      "source": "installer main.rs shared_setup_dir (OneDrive, Dropbox, Google Drive, iCloud, \\\\network)"
+    },
+    {
+      "name": "installer share copies",
+      "group": "installer",
+      "value": "LUMA-Setup.exe",
+      "source": "installer main.rs share_setup"
+    },
+    {
+      "name": "installer test-full checks",
+      "group": "installer",
+      "value": 16,
+      "source": "shots/installer-test-full.txt, 6 Dec 2026"
+    },
+    {
+      "name": "real update 3.2.1 to 3.2.2 via setup",
+      "group": "updates",
+      "value": true,
+      "source": "shots/update-e2e-3.2.1-to-3.2.2.json, 6 Dec 2026"
+    },
+    {
+      "name": "default update source",
+      "group": "updates",
+      "value": "GitHub releases of MrLosterino/luma (private)",
+      "source": "update.rs GITHUB_REPO, effective_source"
+    },
+    {
+      "name": "github version from",
+      "group": "updates",
+      "value": "release tag (v<version>)",
+      "source": "update.rs check_github"
+    },
+    {
+      "name": "github login for private repository",
+      "group": "updates",
+      "value": "GH_TOKEN, GITHUB_TOKEN or gh auth token; never stored",
+      "source": "update.rs github_token"
+    },
+    {
+      "name": "github update test",
+      "group": "updates",
+      "value": "v3.2.3 found and applied to a temp copy, 6 Dec 2026",
+      "source": "shots/update-e2e-github.json"
+    }
+  ]
+}

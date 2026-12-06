@@ -1,0 +1,230 @@
+# How it works
+
+The values are in `mechanics.json`. Each value has a source (Blitz file, LUMA file, Riot interface) or is marked `"estimated": true`.
+
+## What was decompiled
+- **Blitz.exe** (180 MB) is only the Electron runtime (browser and Node.js):
+  - it contains no League terms; searches for "ready-check" and "lol-" returned 0 hits;
+  - its only relevant function is `0x1403c3560`, which loads `app.asar`, the JavaScript app package.
+- **Blitz's own native code** is the module `resources/binaries/blitz_core.node` (C++, Blitz's source folder `blitz-core\lib`). It holds Blitz's client detection, which was decompiled with Deep mode (Ghidra) and is now used the same way here:
+
+| Blitz function | Address in blitz_core.node | Rule (from the pseudo-C) | Here |
+|---|---|---|---|
+| `util::findProcessId(name)` | `0x180040be0` | `CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS=2)` and `Process32FirstW/NextW` (entry size 0x238); exact, case-sensitive name match; first hit wins; returns −1 if none | `winproc::find_process_id` |
+| `getProcessCommandLine(pid)` | `0x180023080` → `0x180023320` | `OpenProcess(0x410)`, then `NtQueryInformationProcess(class 0, 0x30 bytes)`, then read the PEB (0x2c8 bytes) → `ProcessParameters` at PEB+0x20 (read 0x80 bytes) → `CommandLine.Length` at +0x70, `.Buffer` at +0x78; returns empty text on failure | `winproc::process_command_line` |
+| Listening port of a PID | `0x1800222b0` | `GetExtendedTcpTable(AF_INET=2, TCP_TABLE_OWNER_PID_LISTENER=3)`; the first row whose owner PID matches gives `ntohs(localPort)`; otherwise −1 | `winproc::listening_port` (fallback when `--app-port` is missing) |
+| Process watcher | `0x18004ca20` (+ receiver `0x18004c3a0`) | WMI `ROOT\CIMV2`: `SELECT * FROM __InstanceOperationEvent WITHIN 1 WHERE TargetInstance ISA 'Win32_Process' AND TargetInstance.Name = '<name>'`; on each event it reads `TargetInstance.CommandLine` | probe interval 1 s (`PROCESS_PROBE_INTERVAL`) instead of the earlier 15 s |
+
+- **What is not in native code:** auto-accept, runes, items and player statistics are in Blitz's JavaScript (`app.asar`) or on Blitz's server, not in a native function. Their rules are taken from that JavaScript (`items.js`) and from your LUMA copy; the sources are in `mechanics.json`.
+
+## Connection
+- The app talks to the running League client over its local interface (`https://127.0.0.1:<port>`, user `riot`).
+- **Order:** first the manual lockfile path, then the `Lockfile` in the League folder. Then it does what Blitz does:
+  - find the `LeagueClientUx.exe` process (`0x180040be0`);
+  - read its command line from process memory (`0x180023320`): `--app-port=` and `--remoting-auth-token=`;
+  - take the port from the process's TCP table if needed (`0x1800222b0`);
+  - read the League folder from the process path.
+- The process check runs at most once per second, the same as Blitz's watcher (`WITHIN 1`, `0x18004ca20`). The earlier PowerShell query is gone.
+- **Finding League on any computer (no fixed paths):** LUMA looks for the League folder in this order and uses the first folder that contains `LeagueClient.exe` (or `Config` and `Game`):
+  1. the folder it found last time (`%APPDATA%\LUMA Companion\league_dir.txt`, written whenever a connection works);
+  2. the folder of the running `LeagueClientUx.exe` / `LeagueClient.exe` process;
+  3. `%PROGRAMDATA%\Riot Games\RiotClientInstalls.json`;
+  4. the Windows uninstall entry "Riot Game league_of_legends.live" (`InstallLocation`, current user, all users and 32-bit view);
+  5. every fixed drive (C:, D:, …) with `Riot Games\League of Legends`, `Games\Riot Games\League of Legends`, `Program Files\Riot Games\League of Legends` and `Games\League of Legends`.
+- In the game it reads the live scores from the Riot Live Client API (port 2999).
+- Test: `--probe <program.exe> <file.json>` shows the PID, path, command-line length and listening port, as Blitz's functions would return them.
+
+## Opening and closing with League
+- **Helper:** `luma.exe --watch` runs without a window. A normal start of LUMA registers it in Windows autostart (`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, value "LUMA Companion") and starts it if it isn't running yet.
+- **Opening:** the helper looks for `LeagueClientUx.exe` once per second, the same rhythm as Blitz's process watcher (`WITHIN 1`, `0x18004ca20`), using the same process search (`0x180040be0`).
+  - When the client newly appears and no LUMA window is open, it starts `luma.exe --auto`.
+  - It reacts only to a new client start, so a window you closed yourself stays closed until the next start.
+- **Closing:** the window closes once the client it saw has been gone for 5 seconds (estimated). Short restarts while patching don't close it.
+- **One at a time:** one helper and one window, guarded by named locks.
+- **Off switch:** Einstellungen → "Starten & Beenden". Turning it off removes the autostart entry, and the helper stops within 5 seconds.
+
+## Accepting matches automatically
+- In the "ReadyCheck" phase the app accepts the match **once**, with an optional delay of 0–8 s.
+- If you have already declined (`playerResponse` ≠ `None`), it never accepts.
+
+## Runes and summoner spells
+- **Source:** Riot's own recommendation for champion, role and map (`/lol-perks/v1/recommended-pages/...`).
+- **When:** only once the champion is fixed (locked in, or 1 s stable in ARAM). While you hover a champion you only see a preview.
+- **Rune pages:** the app creates its own page (prefix "LUMA: ", at most 25 characters) and deletes only its own earlier pages (also older ones named "Rift: " or "BlitzClone: "). If there is no free slot, it only replaces your current page when you turn that on in the settings.
+- **Spells:** Flash is placed on D or F, as chosen in the settings.
+
+## Items
+- **Data:**
+  - real games: your own, plus the last games of every teammate and opponent the app loads;
+  - your LUMA build data;
+  - for ARAM: Mayhem, the community server's statistics if configured (read only).
+- **Calculation, adopted from LUMA:**
+  - only finished items (at least 900 gold) and boots count;
+  - score = games × (0.75 + 0.5 × (wins + 2.5)/(games + 5));
+  - the core build is the 3 best items, ordered by average purchase position, plus the best boots and 3 situational items;
+  - with fewer than 3 games on your champion, games on similar champions are mixed in, and the champion's own games count three times.
+- **Writing:**
+  - Shop "Recommended" page (as Blitz does): file `!!!luma-<Champion>.json` (older `!!!rift-` files are removed) in `Config/Global/Recommended`, sortrank 1,000,000,000;
+  - alternatively an item set in the client (as LUMA does).
+- If there is no data yet at lock-in, the item build is added as soon as data arrives during champion select.
+
+## Live page: overview first (like the old LUMA)
+- Runes & spells card (Summoner's Rift only): keystone large, the other runes with icon and name, then "STATUSWERTE" (stat shards) as names, because Data Dragon has no pictures for them (before 3.2.1 they showed as two-letter placeholders), then the summoner spells. The source ("Riot-Empfehlung") is translated too.
+- Test images: `LUMA_SHOT_MODE=sr` (Ranked Solo/Duo on the Rift) or `aram` (plain ARAM) switches the simulated game; without it the game is ARAM: Mayhem. On 6 Dec 2026: Rift shows runes & spells next to the build, plain ARAM shows only the build (no runes), Mayhem shows augments next to the build (`shots/live-sr.png`, `live-aram.png`, `live-de.png`).
+Person's request (picture 18 of the old LUMA): build and runes first, then the players; only the build that matters per mode; no runes for ARAM.
+- **Order:** champion select and in game show the overview at the top, then "Dein Team" and "Gegner". The self-test checks that the overview is drawn before the first player row at 1520 × 940, 1360 × 820 and 980 × 620.
+- **Banner** (104 px high): champion icon (64 px), "DU SPIELST", champion name, chips for the mode (ARAM: Mayhem, ARAM, Arena, Kluft der Beschwörer), the role (Kluft only) and the build state (automatically set / preview / about to be set / "Empfehlung für dieses Spiel" when LUMA only opened during the game); summoner spells and "Jetzt setzen" on the right. The champion's splash from Data Dragon (`cdn/img/champion/splash/<Id>_0.jpg`) fills the right 68 %, cropped to the banner around the upper third and fading into the card to the left.
+- **What sits next to the build, per mode group** (`builds::mode_group`):
+  - ARAM: Mayhem (KIWI) → "Beste Augmente für <Champion> · ARAM: Mayhem": three columns Prismatisch, Gold, Silber with up to 5 augments each (icon, name, games, win rate, score badge) from 600 px card width; narrower: rarities below each other, 2 augments per row (up to 4 per rarity); "Alle Augmente ›" opens the Augmente page;
+  - Summoner's Rift (SR) → "Runen & Zauber": both trees, keystone and runes with names, shards, summoner spells;
+  - plain ARAM and Arena → no runes card (runes are still set automatically if that setting is on; only the display is left out).
+- **"Empfohlener Build":** core items numbered 1–3 in buy order with arrows, names below the pictures (wrapped, never squeezed letter by letter) and win rate; "DANACH / SITUATIV" and "STIEFEL" as tiles with picture, name (shortened with … if needed) and win rate; footer "<n> Spiele auf <Champion>".
+- From 760 px content width the two cards stand side by side (build 46 %), narrower the build comes first.
+- If there is no build yet in a running game (LUMA opened late), the recommendation for your champion is planned once from the roster and only shown.
+- Augment chips elsewhere (tier list) have a fixed width of up to 176 px and shorten long names with "…" instead of breaking them letter by letter (picture 19).
+
+## Teammates and statistics
+- In champion select (your team) and in the game (all 10 players), the app loads for each player:
+  - rank (Solo/Duo, Flex);
+  - the last 20 games (setting: 10–50) with win rate, KDA and games on the current champion;
+  - mastery points;
+  - win and loss streaks.
+- Remakes (games under 300 s) don't count.
+- "Main" means at least 200,000 mastery points.
+- Next to each name: the summoner level in small grey text ("Lv 365"), then rank and LP below (picture 20).
+- In game the roster is read again every 15 s until all 10 players are there (at game start the client sometimes lists only 9, picture 21). Names come from the roster, from champion select, from the loaded statistics or from the Live Client API (matched by Riot ID or champion); a player still missing is looked up by Riot ID. Before, players without a name showed as "…" (picture 22).
+- Up to 5 statistics are loaded at the same time (was 3).
+- Click a player to see their details (rank, most-played champions, last games with items) in the same window, with no browser.
+- **Player search in the app** (as in Blitz's search bar):
+  - the "Spieler suchen" page (Ctrl+K jumps there and puts the cursor in the field);
+  - a Riot ID without `#TAG` gets the tag of your region (euw1 → EUW, eun1 → EUNE);
+  - the last 8 searches are kept as buttons;
+  - lookup goes through the client (`/lol-summoner/v1/summoners?name=`, then `/lol-summoner/v1/alias/lookup`); no API key is needed.
+- **Whole game** (as Blitz's game view): click a game in a profile to see both teams with all ten players, loaded from `/lol-match-history/v1/games/{id}`:
+  - champion, level, summoner spells, items, K/D/A with KDA, CS, kill participation ((kills + assists) / team kills) and damage to champions, with a bar relative to the highest damage in the game;
+  - team totals: kills, gold, damage;
+  - clicking a name opens that player's profile in the app.
+
+## Profile page ("Mein Profil", also used for searched players)
+Modelled on the functions of Blitz's and OP.GG's profile pages (reference pictures 2–5), not their look. All data comes from your own League client.
+- **Header:** profile icon with level, Riot ID, region, rank and streak; "Aktualisieren" reloads everything.
+- **Games:** one request for the newest 20 games. Checked against the real client (6 Dec 2026): it always answers with the newest 20 and ignores `begIndex`/`endIndex` (also for `current-summoner` and larger ranges), so asking for more only cost time. Your own games are therefore kept in `%APPDATA%\LUMA Companion\games\<number>.json` (file name made from your account id, at most 300 games, newest first, each game once); your profile shows the newest 20 plus all older ones LUMA has seen. Other players show the newest 20.
+- **Whole games:** the first 20 games are loaded one after another as whole games (`/lol-match-history/v1/games/{id}`, all ten players). "Weitere Spiele anzeigen" loads the next 15.
+- **Übersicht:**
+  - Solo/Duo and Flex with a drawn crest (LUMA's own drawing, no Riot emblem), LP bar (LP of 100), "Noch X LP bis …", win rate and W–L;
+  - small LP history line;
+  - champion performance: top 5 champions with games, mastery, KDA, win rate and a win-rate bar;
+  - "Zuletzt zusammen gespielt": players on your team in at least 2 of the loaded whole games, with games together and win rate; a click opens their profile;
+  - activity: games per weekday and hour (local time from the Windows time zone), plus the busiest 6-hour block;
+  - summary of the last games: win-rate ring, average K/D/A, KDA = (K + A) / max(D, 1), kill participation = (K + A) / team kills (average over the loaded whole games), CS per minute (Summoner's Rift only);
+  - preferred role: share of Summoner's Rift games per role, from the client's `timeline.lane` / `timeline.role` (TOP, JUNGLE, MIDDLE, BOTTOM + DUO_CARRY = ADC, BOTTOM + DUO_SUPPORT = Support);
+  - play style: share of games per champion class (first Data Dragon tag: Kämpfer, Magier, Assassine, Tank, Schütze, Unterstützer);
+  - game history grouped by day (Heute, Gestern, date) with W–L and KDA per day. Each card shows result, queue, time, duration, champion with level, spells, K/D/A, KDA, kill participation, CS (per minute), gold and damage per minute, items and, once loaded, all ten players (click a name to open the profile). A click on the card opens the full scoreboard.
+- **Champion-Pool:** role cards (All, Top, Jungle, Mid, ADC, Support with games, W–L, win rate) filter a grid of champion cards with win rate, W–L, KDA, average K/D/A, CS per minute and mastery.
+- **LP-Verlauf:** the League client keeps no LP history. LUMA records your Solo/Duo rank each time your own profile is loaded, in `%APPDATA%\LUMA Companion\lp_history.json` (per account, at most 500 points, a new point only when tier, division, LP or the number of games changed). The page shows a chart with tier lines and dates (point details when hovering), highest and lowest rank, the change, and the last 10 changes. Rank is one number: 400 per tier (Iron = 0 … Diamond = 2400), 100 per division (IV = 0 … I = 300) plus LP; from Master on 2800 + LP. In the self-test the history is invented and not saved.
+- "Aktualisieren" reloads rank, games and mastery in the background. The old statistics stay on screen; the button's arrow turns, a thin bar runs along the profile header, and a green tick shows for 2 s when done. Below the button: when it was last loaded. A failed refresh keeps the old data and writes a line in the log.
+
+## Version and program file
+- Version 3.2.3 (from `Cargo.toml`); it is shown in the window title ("LUMA 3.2.3 – League Utility & Match Assistant"), in the sidebar, under Einstellungen and in the installer (which reads the same `Cargo.toml`).
+- The program file carries the LUMA symbol and Windows version details (product name LUMA, version 3.2.3, description), written by `build.rs`.
+
+## Updates (from 3.2.0)
+- Every program file from 3.2.0 on carries a version mark in its bytes (`LUMA-BUILD-MARK:<version>;`, `update.rs` BUILD_MARK); the installer carries a second one (`LUMA-SETUP-MARK:<version>;`). LUMA reads a candidate's version from these marks without starting it. Older files (3.1.0 and before) have no mark and are refused with a clear message.
+- Einstellungen → "Updates": the installed version, an update source and "Jetzt prüfen". The source can be a folder (for example a OneDrive, Dropbox or network folder shared with friends), a web address (http/https, downloaded with ureq) or one file. In a folder LUMA looks at every `.exe`, takes the highest version and prefers the program file over the installer when both have the same version. Files over 200 MB or without "MZ" at the start are refused.
+- GitHub (default from 3.2.3): with an empty update source LUMA checks the newest release of the private GitHub repository `MrLosterino/luma` (`https://api.github.com/repos/MrLosterino/luma/releases/latest`). The version is the release tag (`v3.2.3` → 3.2.3); the file (LUMA.exe, else LUMA-Setup.exe) is only downloaded when it is newer, and its version mark is checked like any other update file. A source `github:owner/name` or `https://github.com/owner/name` uses another repository. Because the repository is private, LUMA asks GitHub without login first and, on 404, again with this PC's GitHub login (`GH_TOKEN`/`GITHUB_TOKEN`, else `gh auth token`). The key is only sent to api.github.com for that request; the download server GitHub redirects to gets no key. It is never saved, shown or logged. Without a GitHub login on a PC the card says "bei einem privaten Repository auf diesem PC mit GitHub anmelden (gh auth login)". If the repository is made public later, no login is needed.
+- Publishing a new version: raise the version in `Cargo.toml`, then run `github-release.cmd`: it builds (`exe-bauen.cmd`), commits and pushes the code, and creates the release `v<version>` with `LUMA.exe`, `LUMA-Setup.exe` and `So-funktionieren-Updates.txt`. It refuses a version that is already on GitHub.
+- "Beim Start nach Updates suchen" (on by default) checks the source once when LUMA opens. A newer version shows a bar above every page ("Update verfügbar: LUMA x (du hast y)") with "Jetzt aktualisieren". A `LUMA.exe` or `LUMA-Setup.exe` dragged into the window is checked the same way.
+- Applying: the program bytes are taken from the file (from an installer by running it with `--extract <file>`, which only writes the LUMA.exe it carries and installs nothing), their mark must match the expected version, then they are written next to the running file, the running file is renamed to `luma.old-<time>.exe` (Windows allows renaming a running program) and the new one takes its name. If the Apps entry's folder is this folder, its `DisplayVersion` is set to the new version. Then "Neu starten": the new LUMA is started with `--after-update` and waits up to 20 s for the old window to close. Leftover `luma.old-*.exe` files and the download folder `%TEMP%\luma-update` are deleted on the next normal start.
+- An open LUMA window (from 3.2.2) also looks every 2 s for `update.stamp`; if another program (the installer) renewed LUMA after the window opened, it offers "Neu starten", or closes itself when `update.restart` asks for it.
+- The background helper (`--watch`) looks every 5 s for `update.stamp` in the settings folder; when an update was applied after it started, it starts the new helper (`--watch --after-update`) and ends itself, so the "open and close with League" helper is renewed too.
+- "Diese Version für andere bereitstellen" copies the running LUMA as `LUMA.exe` into the update folder (only when the source is a folder and it does not already hold the same or a newer version). Everyone who uses that folder as their update source then finds it. So you can update your own installations, or others update theirs from your folder.
+- Check: `--update-apply-test <source> <report.json>` applies an update to a copy of LUMA in the temp folder only (never the Apps entry, no stamp). On 6 Dec 2026, with the 3.2.0 release copy: a program file marked 3.2.9 was applied (new file 3.2.9, old one put aside), and an installer marked 3.2.8 was unpacked with `--extract` and applied. The self-test's "act" part checks marks, version order, finding the best file in a folder and replacing a file in a temp folder.
+
+## Self-check (Log page)
+- Some things only show with the real League client. LUMA now notes for 7 points whether they worked: opens with League, closes with League, auto ban/pick hovers, auto ban locks, auto pick locks, players in ranked champion select, roles from Summoner's Rift games. Stored in `%APPDATA%\LUMA Companion\checks.json` with only result, a short detail, time and count (no names). A success is kept even if a later attempt fails.
+- The Log page shows the list: ✓ worked (with when and what), ✗ failed, ○ not seen yet. Only normal runs and the background helper write it; test runs never do.
+
+## Languages
+- Einstellungen → "Sprache": Deutsch or English (`language` in settings.json). It applies at once. Without a saved choice LUMA follows the Windows display language (`GetUserDefaultUILanguage`: German → Deutsch, anything else → English).
+- Every visible text goes through one translation step when it is drawn. German is the original; English comes from `src/i18n_en.tsv` (German, tab, English). Lines with `{}` are patterns: the part at `{}` (numbers, names) is kept and translated again on its own ("12 Spiele" → "12 games"). Unknown texts (names) stay as they are. Results are cached; the cache is emptied when the language changes.
+- Combined texts are split at " · " and each part is translated ("Garen · Sieg · 9/6/15" → "Garen · Victory · 9/6/15"); patterns may nest up to 8 levels. A placeholder may start with a letter like "–" or "ä" (before, "Phase: – → Im Spiel" stayed German).
+- Rank names follow the language (Smaragd → Emerald, Diamant → Diamond, Meister → Master …), also in "78 LP to Emerald II". Drop-down choices in Einstellungen (Flash key, kind of item build) and the "So entsteht dein Build" lines are translated too.
+- Check: with `LUMA_I18N_MISSES=<file>` every drawn text that looks German and has no English line is written to that file. On 6 Dec 2026 all pages, the three profile tabs and the self-test in English left it empty.
+- The installer has its own DE/EN switch at the top right and starts in the Windows display language (`LUMA_SETUP_LANG=en` for test images). The question and message when uninstalling follow LUMA's language.
+- Names from Riot follow the language: Data Dragon `de_DE` / `en_US` (English in its own cache folder), CommunityDragon augments `de_de` / `default`, TFT `de_de` / `en_us`, patch notes `de-de` / `en-us`. They are reloaded in the background when the language changes.
+
+## Window
+- Opens at 1520 × 940 points (was 1360 × 820), never larger than the screen's work area minus 40 points (`GetSystemMetrics` and the system DPI); minimum 980 × 620.
+- The last size is remembered (`window_size` in settings.json), saved once it has not changed for 1 s.
+- Content follows the window: overview cards and team columns share the width; the profile's left column is 30 % of the width (330–440 px).
+- `dist\LUMA.exe` is a single file that only needs Windows (no extra DLLs): copy it to another computer and start it. `exe-bauen.cmd` builds it again.
+
+## Installer
+- `LUMA-Setup.exe` (built from `installer/`) carries LUMA.exe inside it. Default folder `%LOCALAPPDATA%\Programs\LUMA` (per user, no admin rights); an existing installation's folder is used again.
+- Steps: put `LUMA.exe` in the folder (a running old copy is renamed to `LUMA.old-<time>.exe` and cleaned up next time), Start menu and desktop shortcut `LUMA.lnk`, the Apps entry `HKCU\…\Uninstall\LUMA` (name, version, icon, folder, size, uninstall command `LUMA.exe --uninstall`). If the "mit League öffnen" helper is set up, it is pointed to the new LUMA.
+- `LUMA.exe --uninstall` asks once, stops LUMA copies running from the same file, removes the autostart entry, the shortcuts that point to it and the Apps entry, and deletes the program folder about 2 seconds later, but only if it runs from the folder the installer recorded. `%APPDATA%\LUMA Companion` (settings, statistics, LP history) stays.
+- Since 3.2.2 the installer has an "Update-Ordner (freiwillig)" card: a folder (or web address) LUMA should look in for new versions. It is filled with the folder LUMA already uses (`update_source` in settings.json), otherwise with the setup file's own folder when that is a shared folder (path with OneDrive, Dropbox, Google Drive or iCloud, or a network path `\\…`); "Ordner dieser Setup-Datei" fills it by hand. The installer writes it to `%APPDATA%\LUMA Companion\update-source.txt`; LUMA takes it over into its settings on the next normal start and deletes the file.
+- "Diese Version dort für andere bereitstellen" (only for an existing folder) copies the setup file itself as `LUMA-Setup.exe` into that folder, unless the same or a newer setup is already there (read from its version mark). Friends can install from it, and every LUMA with that folder as source finds it as an update.
+- When LUMA is already installed with another version, the header shows "Update 3.2.1 → 3.2.2" and the button says "Aktualisieren".
+- After installing, the installer writes `update.stamp` (time and path of the new LUMA.exe) into LUMA's settings folder: a running background helper starts the new helper and ends itself; an open LUMA window shows "LUMA x ist eingespielt – Neu starten". With "LUMA danach starten" it also writes `update.restart`: an open LUMA 3.2.2 window closes itself and the new LUMA (started with `--after-update`) opens as soon as the old one is gone (it waits up to 20 s). Windows of LUMA before 3.2.2 don't know this and stay open.
+- The finished page explains how new versions arrive ("So kommen neue Versionen").
+- Test options: `--test-dir <folder>` only places the program file, `--screenshot <png>` (with `LUMA_SETUP_SHOT=done` for the finished page, `LUMA_SETUP_LANG=en` for English), `--silent` installs with the defaults.
+- `--test-full <folder>` installs into `<folder>\LUMA` with shortcuts in `<folder>\Desktop` and `<folder>\Startmenue` and the Apps entry under `HKCU\Software\LUMA-Setup-Test\Uninstall\LUMA` (never the real one; the autostart entry is not touched), checks file, shortcut targets and registry values, runs the installed `LUMA.exe --uninstall-test` (which only accepts keys under `LUMA-Setup-Test`), checks that shortcuts, entry and folder are gone and that autostart is unchanged, deletes the test key and writes `report.txt`. Since 3.2.2 it also passes `<folder>\Updates` as update folder with "bereitstellen" on and uses `<folder>\Daten` as LUMA's settings folder, and checks: update folder handed to LUMA, `LUMA-Setup.exe` in the update folder equal to the setup with its version mark, a second "bereitstellen" leaves it alone, `update.stamp` names the new LUMA.exe, no `update.restart` without "LUMA danach starten". Result on 6 Dec 2026 with 3.2.2: all 16 checks OK (`shots/installer-test-full.txt`).
+- GitHub update test on 6 Dec 2026: a copy of LUMA 3.2.3 in a temp folder pretending to be 3.2.2 (`LUMA_TEST_AS_VERSION`, only honoured by `--update-apply-test`) with an empty source found release v3.2.3 in the private repository through the PC's GitHub login, downloaded it and applied it (`shots/update-e2e-github.json`).
+- Real update test on 6 Dec 2026: a copy of the released LUMA 3.2.1 in a temp folder, with a folder holding the new `LUMA-Setup.exe` 3.2.2 as source (`--update-apply-test`): found as installer 3.2.2, unpacked with `--extract`, applied, file version afterwards 3.2.2, old file put aside (`shots/update-e2e-3.2.1-to-3.2.2.json`).
+
+## Look and animations
+- Colours: LUMA violet (#8c5cff, from the symbol's gradient #5878ff → #b054f6) on dark cards.
+- Text is 12 % larger than before (person: easier to read without moving things): the main font is scaled once (`FONT_SCALE` 1.12 in `setup_style`), so every size grows by the same factor and the order of cards, columns and rows stays the same. Long augment and item names are shortened with "…" where the space is fixed.
+- Texts that are too long for their place (picture 24, window 1274 × 720 with two team columns): augment, item and rune names and the hint chips ("3 Siege in Folge", "KDA 5.0") are first written smaller, down to 80 % of their size (`fit_label`, `FIT_MIN`), and only then shortened with "…" (full text as tooltip) or, for chips, left out.
+- Player names: the level ("Lv 299") always stays visible. A name that does not fit is written smaller first, then shown without its "#tag" (full Riot ID as tooltip), and only then shortened. The name column gets the width the number columns leave (minus 96 px for the hint chips), 110–240 px, the same in every row, so the number columns stand under each other.
+- "Dein Team" / "Gegner" and the kill count have a gap again ("Dein Team19 Kills" before).
+- Test images: `LUMA_SHOT_SIZE=1274x720` sets the window size, `LUMA_SHOT_PLAYERS=640` scrolls the Live page down to the players and keeps the side panel closed; one demo player has a long Riot ID ("Wolkenkratzer999#5420").
+- Animations are short (person's request: they lagged and took too long): every fade-in lasts at most 0.24 s (0.6 × the old value, at least 0.08 s), and items wait at most 0.15 s for their turn (half the old stagger); counting numbers follow within 0.25 s. Release frame times in the self-test: 0.1–1.4 ms per page.
+- Pages fade and slide in; cards, rows and game cards appear one after another; numbers count up; bars, rings and the LP line grow; hovered cards lift with a shadow; the active menu item has a sliding marker; tabs have a sliding underline; status and connection dots pulse.
+
+## Performance
+
+- Continuous animations (pulsing dots, the turning status sign, the end of the LP chart) draw at about 30 frames per second (33 ms), also while another window (for example League) is in front. Before, they only ran smoothly while LUMA was focused and stuttered at one frame per second otherwise (person: "die animationen laggen solang man nicht aktiv reingetabet hat"). Only a minimized LUMA stops drawing; then one safety frame per second.
+- "Heute" card (own account only, shown only when a game was played today, local time):
+  - games of today from the own history (`created_ms` on today's local date), oldest first; wins, win rate, KDA (kills+assists)/deaths, minutes played;
+  - LP: newest Solo/Duo LP point of today minus the last point before today (or the first of today), and only when at least one game today was Solo/Duo (queue 420); rank changes count, because the score is 400 per tier + 100 per division + LP;
+  - form row: up to 12 newest games as champion icons with a blue (win) or red (loss) line, "+N" when there are more;
+  - a break suggestion after 3 losses in a row at the end of the day (estimated threshold);
+  - shown above the profile overview and on the Live page while idle (Lobby, searching, game found, game over).
+- Sidebar (person's request: tidy and foldable, only the most important items):
+  - main entries: Live, Spieler suchen, Mein Profil, Runen & Items, Pick & Ban;
+  - the "Meta" group (Tier-Liste, Augmente, TFT-Items, News) is folded by default and shows a "4" badge; it opens and closes with a 0.22 s height animation, and it stays open while one of its pages is shown;
+  - Einstellungen, Protokoll and the fold button are 34 px icons at the bottom, above the connection dot; the Auto-Accept and Runen & Items quick switches moved to Einstellungen only;
+  - folded: 64 px wide with icons only (names as tooltips); unfolded: 224 px; 0.2 s width animation; Ctrl+B toggles; both choices are saved in settings.json (`nav_collapsed`, `nav_meta_open`);
+  - the Live page uses two team columns only when each column is wider than 500 px, so a row with all values fits (it was 400 px, which cut off rows when the sidebar was folded and the player panel open).
+- The logo glow is static; the sidebar connection dot only pulses while a match is being searched, accepted, picked or played.
+- Fade-in animations remember what was drawn in the previous frame, not the last 0.6 s. Before, LUMA drew so rarely while idle that every element counted as new when fresh data came in, and the whole page faded in again.
+- The log, TFT data and news are shared between the background and the window instead of being copied for every frame; the augment page caches its champion list.
+- Statistic and icon workers sleep on a blocking queue until there is work, instead of checking every 40-60 ms.
+- Whole games (10 players) are shared, not copied each frame; the profile summary and "played together" list are cached and only recomputed when games or loaded details change.
+- Champion, item and rune icons use mipmaps, so small icons look smooth.
+- The release program is built with full link-time optimisation (one code unit).
+
+## Meta pages
+- **Tier-Liste:** one tab per mode (Kluft, ARAM, ARAM: Mayhem, Arena), role filter on the Kluft, champion search. Each champion's win rate is smoothed toward the mode average with 10 imagined games at that average, so a 2-0 champion doesn't top the list. Champions with fewer than 3 games are left out. Tiers by the smoothed win rate against the mode average: S from +4, A from +1.5, B in between, C to −1.5, D below −4 percentage points. Data: your own games, games of teammates and searched players, your LUMA files and your community server, whichever has more games per champion. The source and the average are shown above the list. A click on a champion shows the item plan (and for Mayhem its best augments).
+- **Augmente (ARAM: Mayhem):** champion picker (the champion of your running Mayhem game first, otherwise the most played), then three columns Prismatisch, Gold, Silber with up to 8 augments each, sorted by a win rate smoothed with 4 imagined games. Augment names and pictures come from CommunityDragon (`cherry-augments.json`, Mayhem augments are the `ARAM_` ones), refreshed every 24 h.
+- **TFT-Items:** the items of the current TFT set from CommunityDragon (`tft/de_de.json`): a 10 × 10 recipe grid of the components (hover shows what an item does), combined items, emblems (with recipe or "nicht herstellbar"), artefacts and radiant items. Newer sets name components `DA_Component_*`; they are treated as the normal `TFT_Item_*` components. LUMA has no TFT game statistics, because the client's TFT history doesn't list items.
+- **News:** the 12 newest German patch notes from leagueoflegends.com, read from the page's own data. The newest opens on the right with sections, changed champions (with their picture), abilities, bullet points and the developers' notes; "Im Browser öffnen" opens the original.
+
+## Pick & Ban
+- Off by default. "Automatisch bannen": when your ban turn starts, LUMA picks the first champion of your ban list that is not banned, not picked and not hovered by a teammate (and not your own first pick), hovers it and bans it after the delay.
+- "Automatisch wählen": the list for your assigned role first, then "Alle Rollen". The first free champion you own is hovered; with "Champion auch festlegen" it is locked after the delay (default 3 s, up to 10 s). If you pick something else yourself in the meantime, LUMA leaves your choice alone. If someone takes LUMA's champion first, the next one is hovered.
+- Lists: order with ‹ ›, remove with ✕, add by typing a name (Enter adds the first hit).
+
+## Testing
+- `--self-test <file.json>` runs a simulated client in fast-forward and checks the phase sequence ("move"), the actions ("act") and the display ("hud").
+- `--screenshot <file.png>` takes a test image of the in-game view with simulated players. With `LUMA_SHOT_PAGE=profile` (and `LUMA_SHOT_TAB=0/1/2`) it shows the profile page, with `LUMA_SHOT_PAGE=search` the player search, and with `tier`, `augments`, `tft` (tab with `LUMA_SHOT_TAB`), `news` or `pickban` the new pages. `LUMA_SHOT_NAV=collapsed` shows the folded sidebar, and `LUMA_SHOT_NAV=meta` shows the opened Meta group.
+- The "hud" check also opens the profile page and checks: at least 20 own games, at least 2 LP points, 20 whole games loaded, at least 7 sections and 10 game cards, champion cards and the LP chart.
+- There is no demo mode in the app any more; the simulated client is only used by `--self-test` and `--screenshot`.
+- The "hud" check also makes sure nothing fades in again after 8 s without drawing or after new statistics arrive (Live, profile and tier list), and measures the time per frame of each page.
+- The "hud" check also checks the sidebar: 5 entries with Meta folded, 9 on a meta page (its group stays open), and 5 icon-only entries when folded.
+- `--lcu-check <file.json>` asks the running League client read-only questions (history paging, whole games, Mayhem augments, recommended rune pages) and writes only field names and counts, no names.
+- The "hud" check also draws the Live page at three window sizes (overview drawn, above the players, with items) and once in English (rows drawn, sample translations right).
+- The "hud" check also draws the Log page (7 self-check rows) and Einstellungen (Updates card). `LUMA_SHOT_UPDATE=found` shows a found update (3.3.0) in test images.
+- The "hud" check also draws the five meta pages once each; the "act" check runs auto ban and auto pick against the simulated client (right champion chosen, hovered and locked).
