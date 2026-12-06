@@ -11,7 +11,7 @@ set "VER="
 for /f "tokens=3" %%v in ('findstr /b /c:"version = " Cargo.toml') do if not defined VER set "VER=%%~v"
 if not defined VER (echo Versionsnummer in Cargo.toml nicht gefunden. & exit /b 1)
 gh release view v%VER% >nul 2>&1 && (echo Version %VER% ist schon auf GitHub - zuerst in Cargo.toml die Version erhoehen. & exit /b 1)
-call exe-bauen.cmd || exit /b 1
+call "%~dp0exe-bauen.cmd" || exit /b 1
 git add -A
 git commit -q -m "LUMA %VER%"
 git push -q origin main || exit /b 1
