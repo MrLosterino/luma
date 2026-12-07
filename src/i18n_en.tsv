@@ -550,3 +550,39 @@ in deiner Lobby	in your lobby
 {} gemeinsame Spiele im selben Team	{} games together on the same team
 über die Party verbunden	linked through the party
 LUMA erkennt Partys an deiner Lobby und daran, wer zuletzt mindestens {}× im selben Team war.	LUMA spots parties from your lobby and from who was on the same team at least {}× recently.
+{}× mit dir	{}× with you
+{}× gegen dich	{}× against you
+{}× mit, {}× gegen dich	{}× with, {}× against you
+{}× in deinem Team ({} davon gewonnen)	{}× on your team ({} of them won)
+{}× gegen dich ({} davon hast du gewonnen)	{}× against you (you won {})
+Kennst du schon – aus deinen letzten Spielen:	You know them – from your recent games:
+vor {} Min	{} min ago
+vor {} Tagen	{} days ago
+LETZTES SPIEL	LAST GAME
+Schaden/Min	Damage/min
+Gold/Min	Gold/min
+Besser als dein Schnitt in {} von {} Werten – weiter so!	Better than your average in {} of {} stats – keep it up!
+Wie dein Schnitt: {} von {} Werten besser.	About your average: {} of {} stats better.
+Unter deinem Schnitt in {} von {} Werten.	Below your average in {} of {} stats.
+Form	Form
+Letzte	Last
+LETZTE	LAST
+Pkt. vs. Schnitt	pts vs. average
+Jeder Punkt = Siegquote der	Each point = win rate of the
+Spiele davor · gestrichelt = 50 %	games before it · dashed = 50 %
+S	W
+N	L
+Spiel gefunden!	Game found!
+LUMA nimmt es gleich automatisch an.	LUMA will accept it automatically.
+Jetzt im League-Client annehmen!	Accept it in the League client now!
+Runen, Zauber & Items für {} sind gesetzt.	Runes, spells & items for {} are set.
+{} gesetzt, {} nicht – Details in LUMA.	{} set, {} not – details in LUMA.
+Build gesetzt ✓	Build set ✓
+Windows-Meldungen	Windows notifications
+Meldung mit Ton, wenn LUMA im Hintergrund ist	Notification with sound while LUMA is in the background
+„Spiel gefunden!“ (die Taskleiste blinkt) und „Build gesetzt“ – nur wenn ein anderes Fenster, z. B. League, vorne ist.	"Game found!" (the taskbar flashes) and "Build set" – only while another window, e.g. League, is in front.
+⚠ Windows-Benachrichtigungen sind ausgeschaltet – LUMA spielt dann nur den Ton. Einschalten: Einstellungen → System → Benachrichtigungen.	⚠ Windows notifications are turned off – LUMA then only plays the sound. Turn them on: Settings → System → Notifications.
+Probemeldung	Test notification
+Windows-Einstellungen öffnen	Open Windows settings
+LUMA – Test	LUMA – Test
+So sehen Meldungen von LUMA aus (Spiel gefunden, Build gesetzt).	This is how LUMA notifications look (game found, build set).

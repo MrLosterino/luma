@@ -29,6 +29,11 @@ mod profile;
 mod pages;
 #[path = "overview.rs"]
 mod overview;
+#[path = "extras.rs"]
+mod extras;
+
+/// Das LUMA-Fenster ist gerade vorne (dann keine Windows-Meldungen).
+pub static WINDOW_ACTIVE: AtomicBool = AtomicBool::new(false);
 
 // Farben (Blitz-Hülle: Hintergrund #0c0e13, Akzent #ff003d, Text #bbc9e0, gedämpft #7986a3)
 pub const BG: Color32 = Color32::from_rgb(0x0c, 0x0e, 0x13);
@@ -120,6 +125,12 @@ pub struct DrawStats {
     pub skeletons: usize,
     /// Spielerzeilen mit Party-Markierung.
     pub party_rows: usize,
+    /// Karte „Letztes Spiel“ gezeichnet.
+    pub last_game_card: bool,
+    /// Abschnitt „Form“ (Kurve + letzte 20) gezeichnet.
+    pub form_section: bool,
+    /// Spielerzeilen mit „Kennst du schon“-Hinweis.
+    pub known_rows: usize,
 }
 
 /// Farben der Partys (Gold bleibt dir selbst vorbehalten).
@@ -248,6 +259,8 @@ pub struct App {
     toast_seen: Instant,
     /// Partys der Spieler im aktuellen Spiel (nach puuid), je Bild neu bestimmt.
     parties: HashMap<String, PartyInfo>,
+    /// Spieler aus deinen letzten Spielen (nach puuid).
+    known: HashMap<String, extras::Known>,
 }
 
 impl App {
@@ -294,6 +307,7 @@ impl App {
             update_poll: Instant::now(),
             toasts: Vec::new(),
             parties: HashMap::new(),
+            known: HashMap::new(),
             // Prüfbild mit Kurzmeldungen: auch die Meldungen von vor dem Fensterstart zeigen
             toast_seen: if shot_toasts {
                 Instant::now().checked_sub(std::time::Duration::from_secs(3600)).unwrap_or_else(Instant::now)
@@ -572,6 +586,8 @@ impl App {
         self.icons.poll(&ctx);
         self.drawn = DrawStats::default();
         self.update_tick(&ctx);
+        let focused = ctx.input(|i| i.viewport().focused.unwrap_or(i.focused));
+        WINDOW_ACTIVE.store(focused && self.screenshot.is_none(), Ordering::Relaxed);
         let s = self.shared.lock().unwrap().clone();
         let now = ctx.input(|i| i.time);
         // Nur was im letzten Bild fehlte (andere Seite, zugeklappt), blendet wieder ein.
@@ -587,6 +603,10 @@ impl App {
         if s.phase != self.last_phase {
             self.last_phase = s.phase.clone();
             self.phase_at = now;
+            // Spiel gefunden, LUMA im Hintergrund: Taskleiste blinken lassen
+            if s.phase == "ReadyCheck" && !focused && self.settings.notify_desktop && self.screenshot.is_none() {
+                ctx.send_viewport_cmd(egui::ViewportCommand::RequestUserAttention(egui::UserAttentionType::Critical));
+            }
         }
 
         // Seitenleiste: aufgeklappt 224 px, eingeklappt nur Symbole (64 px)
@@ -637,7 +657,20 @@ impl App {
                 ui.multiply_opacity(t);
                 ui.add_space((1.0 - t) * 18.0);
                 self.update_banner(ui);
-                self.parties = if self.page == Page::Live && !(s.team.is_empty() && s.enemies.is_empty()) { party::detect(&s) } else { HashMap::new() };
+                let players = self.page == Page::Live && !(s.team.is_empty() && s.enemies.is_empty());
+                self.parties = if players { party::detect(&s) } else { HashMap::new() };
+                self.known = if players { extras::known_players(&s) } else { HashMap::new() };
+                // „Kennst du schon“ braucht deine letzten ganzen Spiele: einmal laden
+                if players {
+                    if let Some(StatsState::Ready(me)) = s.stats.get(&s.me_puuid) {
+                        if self.details_requested.insert(me.puuid.clone()) {
+                            let ids: Vec<i64> = me.counted().take(monitor::PROFILE_DETAIL_GAMES).map(|g| g.game_id).collect();
+                            if !ids.is_empty() {
+                                self.send(Cmd::LoadGames(ids));
+                            }
+                        }
+                    }
+                }
                 let mut area = ScrollArea::vertical().id_salt("main_scroll").auto_shrink([false, false]);
                 // Prüfbild der Spielerliste: LUMA_SHOT_PLAYERS=<Pixel> scrollt so weit nach unten
                 if let Some(y) = self.screenshot.as_ref().and_then(|_| std::env::var("LUMA_SHOT_PLAYERS").ok()).and_then(|v| v.parse::<f32>().ok()) {
@@ -1147,6 +1180,7 @@ impl App {
     fn idle_extras(&mut self, ui: &mut Ui, s: &Shared) {
         ui.add_space(14.0);
         if let Some(StatsState::Ready(p)) = s.stats.get(&s.me_puuid) {
+            self.last_game_card(ui, p);
             self.today_card(ui, p);
         }
         if !s.me_puuid.is_empty() {
@@ -1256,11 +1290,10 @@ impl App {
         let height = 66.0;
         let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::click());
         let party = self.parties.get(&slot.puuid).cloned();
+        let known = self.known.get(&slot.puuid).copied().filter(|_| !slot.is_me);
         let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
-        let resp = match &party {
-            Some(p) => resp.on_hover_text(party_tooltip(p)),
-            None => resp,
-        };
+        let tip: Vec<String> = [party.as_ref().map(party_tooltip), known.map(|k| k.long())].into_iter().flatten().collect();
+        let resp = if tip.is_empty() { resp } else { resp.on_hover_text(tip.join("\n\n")) };
         let h = ui.ctx().animate_bool_with_time(resp.id.with("hover"), resp.hovered(), 0.15);
         let sel = ui.ctx().animate_bool_with_time(resp.id.with("sel"), selected, 0.2);
         // beim Überfahren leicht anheben, beim Erscheinen von rechts hereingleiten
@@ -1316,7 +1349,20 @@ impl App {
                         None => ("Ohne Rang".to_string(), MUTED),
                     };
                     ui.label(rt(txt).size(12.5).color(col));
-                    ui.label(rt(ddragon::champion_name(slot.champion)).size(11.5).color(MUTED));
+                    match known {
+                        // Kennst du schon: aus deinen letzten Spielen
+                        Some(k) => {
+                            self.drawn.known_rows += 1;
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 4.0;
+                                ui.label(rt(ddragon::champion_name(slot.champion)).size(11.5).color(MUTED));
+                                ui.add(egui::Label::new(rt(format!("· {}", k.short())).size(11.5).color(TEAL)).truncate());
+                            });
+                        }
+                        None => {
+                            ui.label(rt(ddragon::champion_name(slot.champion)).size(11.5).color(MUTED));
+                        }
+                    }
                 }
                 Some(StatsState::Loading) => {
                     ui.add_space(3.0);
@@ -1851,6 +1897,29 @@ impl App {
                 changed |= ui.add(egui::Slider::new(&mut self.settings.accept_delay, 0.0..=8.0).suffix(" s").step_by(0.5)).changed();
             });
             ui.label(rt("Lehnst du selbst ab, wird nie automatisch angenommen.").size(11.5).color(MUTED));
+        });
+        ui.add_space(10.0);
+        card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(rt("Windows-Meldungen").size(15.0).strong().color(TEXT));
+            changed |= setting_toggle(ui, "Meldung mit Ton, wenn LUMA im Hintergrund ist", &mut self.settings.notify_desktop);
+            ui.label(rt("„Spiel gefunden!“ (die Taskleiste blinkt) und „Build gesetzt“ – nur wenn ein anderes Fenster, z. B. League, vorne ist.").size(11.5).color(MUTED));
+            if self.settings.notify_desktop {
+                let off = self.screenshot.is_none() && crate::notify::windows_off();
+                if off {
+                    ui.add_space(4.0);
+                    ui.label(rt("⚠ Windows-Benachrichtigungen sind ausgeschaltet – LUMA spielt dann nur den Ton. Einschalten: Einstellungen → System → Benachrichtigungen.").size(11.5).color(GOLD));
+                }
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    if ui.add(egui::Button::new(rt("Probemeldung").size(11.5).color(SUB)).fill(CARD2).corner_radius(10)).clicked() {
+                        crate::notify::show_async(crate::i18n::tr("LUMA – Test"), crate::i18n::tr("So sehen Meldungen von LUMA aus (Spiel gefunden, Build gesetzt)."), false);
+                    }
+                    if off && ui.add(egui::Button::new(rt("Windows-Einstellungen öffnen").size(11.5).color(SUB)).fill(CARD2).corner_radius(10)).clicked() {
+                        let _ = std::process::Command::new("explorer").arg("ms-settings:notifications").spawn();
+                    }
+                });
+            }
         });
         ui.add_space(10.0);
         card_frame().show(ui, |ui| {

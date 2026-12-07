@@ -526,7 +526,7 @@ impl App {
     }
 
     /// Karte mit Titel, die gestaffelt einblendet; gibt zurück, ob der Link rechts angeklickt wurde.
-    fn psection(&mut self, ui: &mut Ui, key: String, order: usize, title: &str, link: Option<&str>, add: impl FnOnce(&mut Self, &mut Ui)) -> bool {
+    pub(crate) fn psection(&mut self, ui: &mut Ui, key: String, order: usize, title: &str, link: Option<&str>, add: impl FnOnce(&mut Self, &mut Ui)) -> bool {
         self.drawn.profile_sections += 1;
         let t = self.appear(ui, ("psec", key), order as f64 * 0.07, 0.4);
         let mut clicked = false;
@@ -674,6 +674,7 @@ impl App {
     fn profile_overview(&mut self, ui: &mut Ui, s: &Shared, p: &PlayerStats, own: bool) {
         let sm = self.profile_data(p, s).0;
         if own {
+            self.last_game_card(ui, p);
             self.today_card(ui, p);
         }
         let w = ui.available_width();
@@ -742,6 +743,8 @@ impl App {
         if go {
             self.profile_tab = 1;
         }
+        // Form: gleitende Siegquote und die letzten 20 Ergebnisse (wie die alte LUMA)
+        self.form_section(ui, p, 3);
         // Zuletzt zusammen gespielt
         let mt = self.profile_data(p, s).1;
         let (list, done, wanted) = (&mt.0, mt.1, mt.2);

@@ -1,6 +1,6 @@
 This build contains the original game's own files, for the private use of the person who owns the game, on their own computer. It must not be shared or published.
 
-# LUMA 3.2.6 – League Utility & Match Assistant
+# LUMA 3.2.7 – League Utility & Match Assistant
 
 Your own helper for League of Legends:
 
@@ -23,6 +23,10 @@ Your own helper for League of Legends:
 - **Short notifications** (3.2.4): "Runen gesetzt ✓", "Spiel angenommen", auto ban/pick and errors pop up briefly at the bottom right and fade away by themselves. Loading players show shimmering placeholders, and the champion banner slides in.
 - **Larger text**: all text is 12 % larger than before, with the same arrangement. Texts that are too long for their place are written a little smaller first and only then shortened with "…"; a player's level always stays visible and a long name drops its #tag first.
 - **Who plays together** (3.2.6): in champion select and in game, players in a party (Duo, Trio, Party ×4/×5) get the same colour, a coloured edge and a "Duo"/"Trio" chip – in your team and among the enemies. Your own party comes from your lobby; for everyone else LUMA looks at who was on the same team at least twice in their recent games. Hover a row to see with whom.
+- **Your last game at a glance** (3.2.7): on your profile (and on the Live page before a game) a card shows your newest game: win or loss, champion, mode, K/D/A, CS, damage and gold per minute, each compared with your average (▲ better, ▼ worse), and for Solo/Duo the LP it brought.
+- **"Kennst du schon"** (3.2.7): in champion select and in game, players who were in your recent games show "3× mit dir", "1× gegen dich" under their name (hover for wins with/against them).
+- **Windows notification with sound** (3.2.7): while LUMA is in the background (e.g. League is in front) Windows shows "Spiel gefunden!" (and the taskbar button flashes) and "Build gesetzt ✓". Einstellungen → "Windows-Meldungen" turns it off and has a "Probemeldung" button. If Windows notifications are turned off for all apps, LUMA says so there and only plays the sound.
+- **Form curve and last 20** (3.2.7, like the old LUMA's Stats page): the profile shows "Letzte 10: x %" with the difference to your overall win rate, a form curve (win rate of the 10 games before each point, dashed 50 % line) and your last 20 results as W/L squares.
 - **Update check fixed** (3.2.5): before, "Suche nach Updates …" never finished. Coming from 3.2.4 or older, install 3.2.5 once with `LUMA-Setup.exe` from GitHub; after that LUMA finds new versions by itself.
 - **Updates from GitHub**: new versions are published as releases of the private repository `MrLosterino/luma`. LUMA checks it at every start (with this PC's GitHub login) and shows "Update verfügbar" → "Jetzt aktualisieren" → "Neu starten". To publish a new version: raise the version in `Cargo.toml`, then run `github-release.cmd`.
 - **Updates from inside LUMA**: Einstellungen → "Updates" (leave empty for GitHub) also takes a folder (also one shared with friends, e.g. OneDrive or Dropbox), a web address or a file as update source. A newer LUMA shows a bar with "Jetzt aktualisieren", then "Neu starten"; you can also simply drag a newer `LUMA.exe` or `LUMA-Setup.exe` into the window. "Diese Version für andere bereitstellen" puts your LUMA into the shared folder so the others can update from it. Works from 3.2.0 on (older files carry no version mark).

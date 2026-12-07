@@ -66,6 +66,8 @@ pub struct Settings {
     pub update_source: String,
     /// Update-Quelle beim Start prüfen.
     pub update_auto: bool,
+    /// Windows-Meldung mit Ton, wenn LUMA im Hintergrund ist (Spiel gefunden, Build gesetzt).
+    pub notify_desktop: bool,
 }
 
 impl Default for Settings {
@@ -100,6 +102,7 @@ impl Default for Settings {
             window_size: [0.0, 0.0],
             update_source: String::new(),
             update_auto: true,
+            notify_desktop: true,
         }
     }
 }

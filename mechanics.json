@@ -1145,6 +1145,115 @@
       "group": "parties",
       "value": "7 rows, 7 players, 3 groups in the demo game",
       "source": "shots/selftest.json hud"
+    },
+    {
+      "name": "last game compare window",
+      "group": "post-game",
+      "value": 30,
+      "unit": "games",
+      "estimated": true
+    },
+    {
+      "name": "last game compared values",
+      "group": "post-game",
+      "value": "KDA, CS per minute, damage per minute, gold per minute",
+      "source": "extras.rs last_game_card"
+    },
+    {
+      "name": "last game LP change queue",
+      "group": "post-game",
+      "value": 420,
+      "source": "extras.rs lp_change (Solo/Duo only; LUMA's own LP history)"
+    },
+    {
+      "name": "last game LP window after game",
+      "group": "post-game",
+      "value": 3,
+      "unit": "h",
+      "estimated": true
+    },
+    {
+      "name": "known players from own games",
+      "group": "known-players",
+      "value": 20,
+      "unit": "games",
+      "source": "monitor.rs PROFILE_DETAIL_GAMES"
+    },
+    {
+      "name": "known players minimum games",
+      "group": "known-players",
+      "value": 1,
+      "unit": "games",
+      "estimated": true
+    },
+    {
+      "name": "notification app id",
+      "group": "notifications",
+      "value": "LUMA.Companion",
+      "source": "notify.rs APP_ID"
+    },
+    {
+      "name": "notification registry key",
+      "group": "notifications",
+      "value": "HKCU\\Software\\Classes\\AppUserModelId\\LUMA.Companion",
+      "source": "notify.rs APP_ID_KEY (removed by uninstall.rs)"
+    },
+    {
+      "name": "notification game found sound",
+      "group": "notifications",
+      "value": "ms-winsoundevent:Notification.Reminder",
+      "source": "notify.rs toast_xml"
+    },
+    {
+      "name": "notification build set sound",
+      "group": "notifications",
+      "value": "ms-winsoundevent:Notification.Default",
+      "source": "notify.rs toast_xml"
+    },
+    {
+      "name": "notification default",
+      "group": "notifications",
+      "value": true,
+      "source": "settings.rs notify_desktop"
+    },
+    {
+      "name": "notification only when LUMA not active",
+      "group": "notifications",
+      "value": true,
+      "source": "monitor.rs desktop_notify (ui.rs WINDOW_ACTIVE)"
+    },
+    {
+      "name": "notifications allowed on this PC",
+      "group": "notifications",
+      "value": false,
+      "source": "--notify-test on 7 Dec 2026: Windows setting 'für alle Apps ausgeschaltet' (ToastEnabled = 0)"
+    },
+    {
+      "name": "form window",
+      "group": "form",
+      "value": 10,
+      "unit": "games",
+      "source": "reference picture-6 (old LUMA 'Form · last 10', 'the 10 games before it')"
+    },
+    {
+      "name": "last results shown",
+      "group": "form",
+      "value": 20,
+      "unit": "games",
+      "source": "reference picture-6 (old LUMA 'Last 20 results')"
+    },
+    {
+      "name": "form chart dashed line",
+      "group": "form",
+      "value": 50,
+      "unit": "%",
+      "source": "reference picture-6 ('dashed = 50 %')"
+    },
+    {
+      "name": "results per row",
+      "group": "form",
+      "value": 10,
+      "source": "reference picture-6 (10 squares per row)"
     }
   ]
 }

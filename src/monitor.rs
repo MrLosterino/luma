@@ -82,6 +82,8 @@ pub struct Counters {
     pub stats_loaded: u32,
     pub auto_bans: u32,
     pub auto_picks: u32,
+    /// Windows-Meldungen ausgelöst (im Demo-Modus nur gezählt, nicht gezeigt).
+    pub notices: u32,
     pub phases: Vec<String>,
 }
 
@@ -574,6 +576,12 @@ impl Monitor {
             self.ready_since = None;
             self.accepted_this_check = false;
         }
+        if phase == "ReadyCheck" {
+            let body = if self.settings.auto_accept { "LUMA nimmt es gleich automatisch an." } else { "Jetzt im League-Client annehmen!" };
+            drop(s);
+            self.desktop_notify("Spiel gefunden!", body, true);
+            s = self.shared.lock().unwrap();
+        }
         if phase == "ChampSelect" {
             s.team.clear();
             s.enemies.clear();
@@ -908,6 +916,26 @@ impl Monitor {
             s.push_log(if *ok { format!("✓ {m}") } else { format!("✗ {m}") });
         }
         s.build = Some(st);
+        drop(s);
+        let done = msgs.iter().filter(|m| m.0).count();
+        if done > 0 {
+            let failed = msgs.len() - done;
+            let body = if failed == 0 { crate::i18n::tr(format!("Runen, Zauber & Items für {name} sind gesetzt.")) } else { crate::i18n::tr(format!("{done} gesetzt, {failed} nicht – Details in LUMA.")) };
+            self.desktop_notify("Build gesetzt ✓", &body, false);
+        }
+    }
+
+    /// Windows-Meldung mit Ton – nur wenn eingeschaltet und das LUMA-Fenster nicht vorne ist.
+    /// Im Demo-Modus (und im Selbsttest) wird sie nur gezählt.
+    fn desktop_notify(&self, title: &str, body: &str, urgent: bool) {
+        if !self.settings.notify_desktop || crate::ui::WINDOW_ACTIVE.load(std::sync::atomic::Ordering::Relaxed) {
+            return;
+        }
+        self.shared.lock().unwrap().counters.notices += 1;
+        if self.settings.demo {
+            return;
+        }
+        crate::notify::show_async(crate::i18n::tr(title), crate::i18n::tr(body), urgent);
     }
 
     /// Im Spiel ohne Build (LUMA erst nach der Championauswahl geöffnet): die Empfehlung

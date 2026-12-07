@@ -260,6 +260,11 @@ impl MockClient {
         // Mitspieler wechseln von Spiel zu Spiel (manche spielen öfter mit)
         let mut others: Vec<usize> = (0..10).filter(|j| *j != owner).collect();
         others.rotate_left((g * 2) % 9);
+        // In den eigenen Spielen sind die Mitspieler meist Fremde; nur wenige Spieler des
+        // Demo-Spiels kamen schon einmal vor („Kennst du schon“): (Spieler, Spiele, Platz)
+        const KNOWN: [(usize, &[usize], usize); 4] = [(3, &[1, 4, 9], 2), (3, &[12], 7), (8, &[0, 6], 6), (5, &[2], 3)];
+        const STRANGERS: [&str; 9] = ["Mondschein", "Kieselstein", "Sturmvogel", "Nebelkrähe", "Glutfunke", "Taubnessel", "Feldlerche", "Rabenfeder", "Schattenfuchs"];
+        let known_at = |slot: usize| KNOWN.iter().find(|(_, gs, sl)| *sl == slot && gs.contains(&g)).map(|k| k.0);
         let mut parts = Vec::new();
         let mut idents = Vec::new();
         let mut used = vec![own["championId"].as_i64().unwrap_or(0)];
@@ -295,6 +300,16 @@ impl MockClient {
                 p["stats"]["totalDamageDealtToChampions"] = json!(8_000 + k * 1_300 + (rng.next() % 18_000) as i64);
             }
             parts.push(p);
+            if owner == 0 && slot != 0 {
+                if let Some(k) = known_at(slot) {
+                    let pl = &PLAYERS[k];
+                    idents.push(json!({"participantId": pid, "player": {"puuid": Self::puuid(k), "gameName": pl.game_name, "tagLine": pl.tag}}));
+                } else {
+                    let name = STRANGERS[(slot + g) % STRANGERS.len()];
+                    idents.push(json!({"participantId": pid, "player": {"puuid": format!("demo-x{g}-{slot}"), "gameName": name, "tagLine": "EUW"}}));
+                }
+                continue;
+            }
             let pl = &PLAYERS[who];
             idents.push(json!({"participantId": pid, "player": {"puuid": Self::puuid(who), "gameName": pl.game_name, "tagLine": pl.tag}}));
         }

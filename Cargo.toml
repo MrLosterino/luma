@@ -1,6 +1,6 @@
 [package]
 name = "luma"
-version = "3.2.6"
+version = "3.2.7"
 edition = "2021"
 description = "LUMA – League Utility & Match Assistant: Auto-Accept, automatische Runen & Items, Mitspieler-Statistiken"
 build = "build.rs"
@@ -16,6 +16,9 @@ ureq = { version = "2.12", default-features = false, features = ["native-tls", "
 native-tls = "0.2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = ["Data_Xml_Dom", "UI_Notifications", "Win32_System_WinRT"] }
 
 [build-dependencies]
 ico = "0.4"

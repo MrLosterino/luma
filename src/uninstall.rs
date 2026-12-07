@@ -94,6 +94,10 @@ fn remove(key: &str, folder_exprs: &[String], real: bool) -> Option<(PathBuf, bo
     );
     let _ = hidden(Command::new("powershell").args(["-NoProfile", "-NonInteractive", "-Command", &script])).status();
     let _ = hidden(Command::new("reg").args(["delete", key, "/f"])).status();
+    if real {
+        // Eintrag für die Windows-Meldungen
+        let _ = hidden(Command::new("reg").args(["delete", &format!("HKCU\\{}", crate::notify::APP_ID_KEY), "/f"])).status();
+    }
 
     if ours {
         // Die laufende Datei kann sich nicht selbst löschen: kurz danach im Hintergrund
