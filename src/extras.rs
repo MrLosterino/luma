@@ -91,7 +91,7 @@ fn ago(ms: i64) -> String {
 }
 
 /// Wert mit Vergleich zum eigenen Schnitt: groß der Wert, klein „Ø x ▲/▼“.
-fn compare_col(ui: &mut Ui, big: &str, label: &str, value: f32, avg: Option<f32>, w: f32) -> Option<bool> {
+fn compare_col(ui: &mut Ui, icon: super::Icon, big: &str, label: &str, value: f32, avg: Option<f32>, w: f32) -> Option<bool> {
     let better = avg.filter(|a| *a > 0.0).map(|a| value >= a);
     ui.allocate_ui_with_layout(vec2(w, 50.0), Layout::top_down(Align::Center), |ui| {
         ui.spacing_mut().item_spacing.y = 1.0;
@@ -101,7 +101,8 @@ fn compare_col(ui: &mut Ui, big: &str, label: &str, value: f32, avg: Option<f32>
             None => TEXT,
         };
         ui.label(rt(big).size(18.0).strong().color(col));
-        ui.label(rt(label).size(11.0).color(SUB));
+        let r = ui.label(rt(label).size(11.0).color(SUB)).rect;
+        super::glyphs::draw(ui.painter(), pos2(r.left() - 8.0, r.center().y), 11.0, icon, alpha(col, 200), 0.0);
         if let Some(a) = avg.filter(|a| *a > 0.0) {
             let arrow = if value >= a { "▲" } else { "▼" };
             ui.label(rt(format!("Ø {} {arrow}", fmt_num(a))).size(10.5).color(MUTED));
@@ -151,16 +152,21 @@ impl App {
                         ui.label(rt(if g.win { "Sieg" } else { "Niederlage" }).size(21.0).strong().color(col));
                         ui.add(egui::Label::new(rt(format!("{} · {} · {} Min", ddragon::champion_name(g.champion), stats::queue_name(g.queue_id, &g.mode), g.duration_s / 60)).size(11.5).color(SUB)).truncate());
                     });
+                    // Werte zählen beim Erscheinen hoch
+                    let cs_v = self.count(ui, ("lg-cs", g.game_id), g.cs_per_min());
+                    let dmg_v = self.count(ui, ("lg-dmg", g.game_id), g.dmg_per_min());
+                    let gold_v = self.count(ui, ("lg-gold", g.game_id), g.gold_per_min());
+                    self.drawn.stat_icons += 4;
                     let mut add = |b: Option<bool>| {
                         if let Some(b) = b {
                             compared += 1;
                             better += b as usize;
                         }
                     };
-                    add(compare_col(ui, &format!("{}/{}/{}", g.kills, g.deaths, g.assists), &format!("KDA {:.2}", g.kda()), g.kda(), kda_avg, 84.0));
-                    add(compare_col(ui, &format!("{:.1}", g.cs_per_min()), "CS/Min", g.cs_per_min(), cs_avg, 62.0));
-                    add(compare_col(ui, &format!("{:.0}", g.dmg_per_min()), "Schaden/Min", g.dmg_per_min(), dmg_avg, 78.0));
-                    add(compare_col(ui, &format!("{:.0}", g.gold_per_min()), "Gold/Min", g.gold_per_min(), gold_avg, 66.0));
+                    add(compare_col(ui, super::Icon::Sword, &format!("{}/{}/{}", g.kills, g.deaths, g.assists), &format!("KDA {:.2}", g.kda()), g.kda(), kda_avg, 84.0));
+                    add(compare_col(ui, super::Icon::Minion, &format!("{cs_v:.1}"), "CS/Min", g.cs_per_min(), cs_avg, 62.0));
+                    add(compare_col(ui, super::Icon::Bolt, &format!("{dmg_v:.0}"), "Schaden/Min", g.dmg_per_min(), dmg_avg, 78.0));
+                    add(compare_col(ui, super::Icon::Coin, &format!("{gold_v:.0}"), "Gold/Min", g.gold_per_min(), gold_avg, 66.0));
                     if let Some(lp) = lp {
                         let c = if lp > 0 { GOOD } else if lp < 0 { LOSS } else { SUB };
                         stat_col(ui, &format!("{lp:+} LP"), "Solo/Duo", c, 72.0);

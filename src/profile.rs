@@ -552,7 +552,7 @@ impl App {
         clicked
     }
 
-    fn profile_header(&mut self, ui: &mut Ui, s: &Shared, p: &PlayerStats, own: bool) {
+    pub(super) fn profile_header(&mut self, ui: &mut Ui, s: &Shared, p: &PlayerStats, own: bool) {
         self.drawn.profile_sections += 1;
         let busy = refreshing(s, &p.puuid);
         let t = self.appear(ui, ("phead", p.puuid.clone()), 0.0, 0.7);

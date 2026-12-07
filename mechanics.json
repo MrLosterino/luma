@@ -1254,6 +1254,54 @@
       "group": "form",
       "value": 10,
       "source": "reference picture-6 (10 squares per row)"
+    },
+    {
+      "name": "start page content",
+      "group": "start-page",
+      "value": "status card and profile header only",
+      "source": "person's request with picture-26 (ui.rs idle_extras)"
+    },
+    {
+      "name": "icon size",
+      "group": "icons",
+      "value": 16,
+      "unit": "px",
+      "estimated": true
+    },
+    {
+      "name": "icon line width",
+      "group": "icons",
+      "value": 1.5,
+      "unit": "px",
+      "estimated": true
+    },
+    {
+      "name": "icon hover time",
+      "group": "icons",
+      "value": 0.15,
+      "unit": "s",
+      "source": "ui.rs nav_item animate_bool_with_time (same as the existing hover)"
+    },
+    {
+      "name": "icon select pop",
+      "group": "icons",
+      "value": 18,
+      "unit": "%",
+      "estimated": true
+    },
+    {
+      "name": "icon select pop time",
+      "group": "icons",
+      "value": 0.12,
+      "unit": "s",
+      "estimated": true
+    },
+    {
+      "name": "gear turn on hover",
+      "group": "icons",
+      "value": 45,
+      "unit": "deg",
+      "estimated": true
     }
   ]
 }

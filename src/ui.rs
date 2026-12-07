@@ -31,6 +31,9 @@ mod pages;
 mod overview;
 #[path = "extras.rs"]
 mod extras;
+#[path = "glyphs.rs"]
+pub mod glyphs;
+use glyphs::Icon;
 
 /// Das LUMA-Fenster ist gerade vorne (dann keine Windows-Meldungen).
 pub static WINDOW_ACTIVE: AtomicBool = AtomicBool::new(false);
@@ -131,6 +134,12 @@ pub struct DrawStats {
     pub form_section: bool,
     /// Spielerzeilen mit „Kennst du schon“-Hinweis.
     pub known_rows: usize,
+    /// Gezeichnete Symbole in der Seitenleiste (statt Emoji).
+    pub nav_icons: usize,
+    /// Startseite (kein Spiel): nur Status und Profilkopf.
+    pub idle_profile: bool,
+    /// Symbole an den Werten der Karte „Letztes Spiel“.
+    pub stat_icons: usize,
 }
 
 /// Farben der Partys (Gold bleibt dir selbst vorbehalten).
@@ -201,6 +210,8 @@ pub struct App {
     pub settings: Settings,
     icons: Icons,
     pub page: Page,
+    /// Nur Selbsttest: so zeichnen, als wäre der Client in dieser Phase.
+    pub test_phase: Option<String>,
     pub selected: Option<(String, String)>,
     search_text: String,
     /// Suchfeld oben in der Seitenleiste.
@@ -274,6 +285,7 @@ impl App {
             settings,
             icons: Icons::new(ctx.clone()),
             page: Page::Live,
+            test_phase: None,
             selected: None,
             search_text: String::new(),
             focus_search: false,
@@ -588,7 +600,10 @@ impl App {
         self.update_tick(&ctx);
         let focused = ctx.input(|i| i.viewport().focused.unwrap_or(i.focused));
         WINDOW_ACTIVE.store(focused && self.screenshot.is_none(), Ordering::Relaxed);
-        let s = self.shared.lock().unwrap().clone();
+        let mut s = self.shared.lock().unwrap().clone();
+        if let Some(p) = &self.test_phase {
+            s.phase = p.clone();
+        }
         let now = ctx.input(|i| i.time);
         // Nur was im letzten Bild fehlte (andere Seite, zugeklappt), blendet wieder ein.
         // Nicht nach Zeit: im Ruhezustand wird selten gezeichnet, und neue Daten
@@ -912,18 +927,18 @@ impl App {
         });
         ui.add_space(18.0);
 
-        let main: [(Page, &str, &str); 5] = [
-            (Page::Live, "◉", "Live"),
-            (Page::Search, "🔍", "Spieler suchen"),
-            (Page::Profile, "👤", "Mein Profil"),
-            (Page::Build, "⚔", "Runen & Items"),
-            (Page::PickBan, "🎯", "Pick & Ban"),
+        let main: [(Page, Icon, &str); 5] = [
+            (Page::Live, Icon::Live, "Live"),
+            (Page::Search, Icon::Search, "Spieler suchen"),
+            (Page::Profile, Icon::Profile, "Mein Profil"),
+            (Page::Build, Icon::Build, "Runen & Items"),
+            (Page::PickBan, Icon::PickBan, "Pick & Ban"),
         ];
-        let meta: [(Page, &str, &str); 4] = [
-            (Page::TierList, "🏆", "Tier-Liste"),
-            (Page::Augments, "💎", "Augmente"),
-            (Page::Tft, "♟", "TFT-Items"),
-            (Page::News, "📰", "News"),
+        let meta: [(Page, Icon, &str); 4] = [
+            (Page::TierList, Icon::Tier, "Tier-Liste"),
+            (Page::Augments, Icon::Augment, "Augmente"),
+            (Page::Tft, Icon::Tft, "TFT-Items"),
+            (Page::News, Icon::News, "News"),
         ];
         let mut active_rect = None;
         let indicator_layer = ui.painter().add(egui::Shape::Noop);
@@ -999,13 +1014,13 @@ impl App {
                 ui.painter().with_clip_rect(r).text(pos2(r.left() + 22.0, r.center().y), Align2::LEFT_CENTER, tr(&(text)), FontId::proportional(11.5), alpha(SUB, (text_a * 255.0) as u8));
             }
             ui.add_space(10.0);
-            let tools: [(Option<Page>, &str, &str); 3] = [
-                (Some(Page::Settings), "⚙", "Einstellungen"),
-                (Some(Page::Log), "📋", "Protokoll"),
-                (None, "", if self.settings.nav_collapsed { "Leiste ausklappen (Strg+B)" } else { "Leiste einklappen (Strg+B)" }),
+            let tools: [(Option<Page>, Icon, &str); 3] = [
+                (Some(Page::Settings), Icon::Settings, "Einstellungen"),
+                (Some(Page::Log), Icon::Log, "Protokoll"),
+                (None, Icon::Settings, if self.settings.nav_collapsed { "Leiste ausklappen (Strg+B)" } else { "Leiste einklappen (Strg+B)" }),
             ];
             let size = 34.0;
-            let tool = |ui: &mut Ui, this: &mut Self, (page, glyph, tip): (Option<Page>, &str, &str)| {
+            let tool = |ui: &mut Ui, this: &mut Self, (page, glyph, tip): (Option<Page>, Icon, &str)| {
                 let (rect, resp) = ui.allocate_exact_size(vec2(size, size), Sense::click());
                 let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tr(&(tip)));
                 let active = page.is_some_and(|p| p == this.page);
@@ -1014,7 +1029,8 @@ impl App {
                 p.rect_filled(rect, CornerRadius::same(8), if active { CARD2 } else { alpha(CARD, (h * 255.0) as u8) });
                 let col = if active { ACCENT } else { lerp_color(MUTED, TEXT, h) };
                 if page.is_some() {
-                    p.text(rect.center(), Align2::CENTER_CENTER, tr(&(glyph)), FontId::proportional(15.0), col);
+                    glyphs::draw(p, rect.center(), 16.0, glyph, col, h);
+                    this.drawn.nav_icons += 1;
                 } else {
                     collapse_icon(p, rect.center(), this.settings.nav_collapsed, col);
                 }
@@ -1049,7 +1065,7 @@ impl App {
     /// Ein Eintrag der Seitenleiste. `c` = eingeklappt (0..1), `t` = Einblenden,
     /// `o` = Höhe (für die aufklappende Gruppe). Gibt das Feld der aktiven Seite zurück.
     #[allow(clippy::too_many_arguments)]
-    fn nav_item(&mut self, ui: &mut Ui, page: Page, glyph: &str, label: &str, c: f32, t: f32, o: f32) -> Option<Rect> {
+    fn nav_item(&mut self, ui: &mut Ui, page: Page, glyph: Icon, label: &str, c: f32, t: f32, o: f32) -> Option<Rect> {
         let active = self.page == page;
         let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 33.0 * o), Sense::click());
         let mut resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -1068,7 +1084,13 @@ impl App {
         }
         let icon_x = 16.0 + c * (rect.width() / 2.0 - 16.0);
         let cy = rect.top() + 16.5 * o;
-        painter.text(pos2(rect.left() + icon_x + dx, cy), Align2::CENTER_CENTER, tr(&(glyph)), FontId::proportional(14.5), col_icon);
+        // Symbol: bewegt sich beim Überfahren; die aktive Seite kurz „antippen“ (größer, dann zurück)
+        let pop = ui.ctx().animate_bool_with_time(resp.id.with("pop"), active, 0.12);
+        let bump = 1.0 + 0.18 * (pop * std::f32::consts::PI).sin();
+        glyphs::draw(&painter, pos2(rect.left() + icon_x + dx, cy), 16.0 * bump * o.max(0.01), glyph, col_icon, h);
+        if o > 0.5 {
+            self.drawn.nav_icons += 1;
+        }
         let text_a = (1.0 - c * 1.6).clamp(0.0, 1.0);
         if text_a > 0.0 {
             painter.text(pos2(rect.left() + 34.0 + dx, cy), Align2::LEFT_CENTER, tr(&(label)), FontId::proportional(14.0), alpha(col_text, (text_a * 255.0) as u8));
@@ -1177,14 +1199,22 @@ impl App {
         });
     }
 
+    /// Startseite außerhalb eines Spiels: nur der Status (darüber) und welches Profil angemeldet
+    /// ist. Spiele, Form und „Letztes Spiel“ stehen auf „Mein Profil“.
     fn idle_extras(&mut self, ui: &mut Ui, s: &Shared) {
         ui.add_space(14.0);
-        if let Some(StatsState::Ready(p)) = s.stats.get(&s.me_puuid) {
-            self.last_game_card(ui, p);
-            self.today_card(ui, p);
+        if s.me_puuid.is_empty() {
+            return;
         }
-        if !s.me_puuid.is_empty() {
-            section_title(ui, "Dein Profil");
+        self.drawn.idle_profile = true;
+        if let Some(StatsState::Ready(p)) = s.stats.get(&s.me_puuid).cloned() {
+            self.profile_header(ui, s, &p, true);
+            ui.add_space(8.0);
+            let r = ui.add(egui::Label::new(rt("Spiele, Form und Statistik auf „Mein Profil“ ›").size(12.5).color(ACCENT_LIGHT)).sense(Sense::click()));
+            if r.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                self.page = Page::Profile;
+            }
+        } else {
             let me = s.me_puuid.clone();
             let name = s.me_name.clone();
             self.player_detail(ui, s, &me, &name, false);
