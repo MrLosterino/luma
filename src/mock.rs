@@ -184,6 +184,14 @@ impl MockClient {
     }
 
     fn history_games(&self, i: usize, count: usize) -> Vec<Value> {
+        fn demo_party_game(i: usize, g: usize) -> usize {
+            let leader = match i {
+                2 => 1,
+                7 | 8 => 6,
+                _ => i,
+            };
+            if matches!(g, 1 | 3 | 4) { leader } else { i }
+        }
         let p = &PLAYERS[i];
         let mut rng = Rng(seed(&Self::puuid(i)));
         let pool = [p.champion, PLAYERS[(i + 3) % 10].champion, PLAYERS[(i + 7) % 10].champion];
@@ -222,7 +230,9 @@ impl MockClient {
                 stats[format!("item{n}")] = json!(it);
             }
             games.push(json!({
-                "gameId": 7_000_000_000i64 + (seed(&Self::puuid(i)) % 100_000) as i64 * 100 + g as i64,
+                // Partys im Demo-Spiel: demo-1 + demo-2 (Duo) und demo-6/7/8 (Trio) waren in einigen
+                // Spielen gemeinsam im selben Team – dieselbe Spiel-ID wie die des Ersten der Party
+                "gameId": 7_000_000_000i64 + (seed(&Self::puuid(demo_party_game(i, g))) % 100_000) as i64 * 100 + g as i64,
                 "gameCreation": now - (g as i64 * 7 + 1) * 3_600_000 - (rng.next() % 3_000_000) as i64,
                 "gameDuration": duration,
                 "queueId": queue,
@@ -411,6 +421,8 @@ impl ClientApi for MockClient {
         let (p, _query) = path.split_once('?').unwrap_or((path, ""));
         match p {
             "/lol-gameflow/v1/gameflow-phase" => Some(json!(self.phase())),
+            // Du spielst mit demo-3 zusammen (Lobby)
+            "/lol-lobby/v2/lobby" => Some(json!({"members": [{"puuid": Self::puuid(0)}, {"puuid": Self::puuid(3)}]})),
             "/lol-gameflow/v1/session" => {
                 let team1: Vec<Value> = (0..5).map(|i| self.team_entry(i)).collect();
                 let team2: Vec<Value> = (5..10).map(|i| self.team_entry(i)).collect();

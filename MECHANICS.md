@@ -105,6 +105,15 @@ Person's request (picture 18 of the old LUMA): build and runes first, then the p
   - team totals: kills, gold, damage;
   - clicking a name opens that player's profile in the app.
 
+## Parties: who plays together (from 3.2.6)
+
+- Person's request: "füge noch eine info hinzu wenn welche zusammen spielen. also das man sieht wer aus dem team oder gegner in einer party ist".
+- Own team: when the queue starts (Matchmaking, ready check, champion select, game start, in game) LUMA reads the own lobby (`GET /lol-lobby/v2/lobby`, `members[].puuid`). Everyone in it plays with you. Cleared when you leave the lobby (phase "None") or are back in "Lobby".
+- Everyone else (and the own team too): two players of the same team count as playing together when their loaded recent games (match history, usually the newest 20) contain at least 2 games with the same game id and the same team id. One shared game can be chance (estimated threshold 2, `party::MIN_SHARED_GAMES`). Players linked through a third player form one party (Duo, Trio, "Party ×4/×5").
+- Display on the Live page (champion select and in game): each party gets its own colour (cyan, pink, lime, orange; gold stays yours) – a coloured edge on the right of the player row, a thin coloured frame and a chip "Duo"/"Trio"/"Party ×N" with a chain-link sign as the first hint at the right (then at most one other hint). Hovering the row lists the mates and why: "in deiner Lobby", "N gemeinsame Spiele im selben Team" or "über die Party verbunden". Enemy parties continue the colour count, so no enemy party has your team's colour.
+- Limits: in ranked champion select the names (and puuids) of teammates can be hidden, then only the lobby is known; enemies are only known in game. A party that has not played together recently (or players whose statistics did not load) is not detected.
+- Demo: you + "Bergziege" (lobby), "Nachtfalke" + "Kaffeesatz" (duo from shared games) and three enemies (trio). Self-test: "Partys: markierte Zeilen 7, Spieler 7, Gruppen 3".
+
 ## Profile page ("Mein Profil", also used for searched players)
 Modelled on the functions of Blitz's and OP.GG's profile pages (reference pictures 2–5), not their look. All data comes from your own League client.
 - **Header:** profile icon with level, Riot ID, region, rank and streak; "Aktualisieren" reloads everything.
@@ -125,8 +134,8 @@ Modelled on the functions of Blitz's and OP.GG's profile pages (reference pictur
 - "Aktualisieren" reloads rank, games and mastery in the background. The old statistics stay on screen; the button's arrow turns, a thin bar runs along the profile header, and a green tick shows for 2 s when done. Below the button: when it was last loaded. A failed refresh keeps the old data and writes a line in the log.
 
 ## Version and program file
-- Version 3.2.5 (from `Cargo.toml`); it is shown in the window title ("LUMA 3.2.5 – League Utility & Match Assistant"), in the sidebar, under Einstellungen and in the installer (which reads the same `Cargo.toml`).
-- The program file carries the LUMA symbol and Windows version details (product name LUMA, version 3.2.5, description), written by `build.rs`.
+- Version 3.2.6 (from `Cargo.toml`); it is shown in the window title ("LUMA 3.2.6 – League Utility & Match Assistant"), in the sidebar, under Einstellungen and in the installer (which reads the same `Cargo.toml`).
+- The program file carries the LUMA symbol and Windows version details (product name LUMA, version 3.2.6, description), written by `build.rs`.
 
 ## Updates (from 3.2.0)
 - Every program file from 3.2.0 on carries a version mark in its bytes (`LUMA-BUILD-MARK:<version>;`, `update.rs` BUILD_MARK); the installer carries a second one (`LUMA-SETUP-MARK:<version>;`). LUMA reads a candidate's version from these marks without starting it. Older files (3.1.0 and before) have no mark and are refused with a clear message.

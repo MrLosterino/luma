@@ -1,6 +1,6 @@
 This build contains the original game's own files, for the private use of the person who owns the game, on their own computer. It must not be shared or published.
 
-# LUMA 3.2.5 – League Utility & Match Assistant
+# LUMA 3.2.6 – League Utility & Match Assistant
 
 Your own helper for League of Legends:
 
@@ -22,6 +22,7 @@ Your own helper for League of Legends:
 - **Lighter in the background** (3.2.4): pure decoration (pulsing dots, breathing status field) only moves while LUMA is the active window, so LUMA no longer redraws all the time while you play.
 - **Short notifications** (3.2.4): "Runen gesetzt ✓", "Spiel angenommen", auto ban/pick and errors pop up briefly at the bottom right and fade away by themselves. Loading players show shimmering placeholders, and the champion banner slides in.
 - **Larger text**: all text is 12 % larger than before, with the same arrangement. Texts that are too long for their place are written a little smaller first and only then shortened with "…"; a player's level always stays visible and a long name drops its #tag first.
+- **Who plays together** (3.2.6): in champion select and in game, players in a party (Duo, Trio, Party ×4/×5) get the same colour, a coloured edge and a "Duo"/"Trio" chip – in your team and among the enemies. Your own party comes from your lobby; for everyone else LUMA looks at who was on the same team at least twice in their recent games. Hover a row to see with whom.
 - **Update check fixed** (3.2.5): before, "Suche nach Updates …" never finished. Coming from 3.2.4 or older, install 3.2.5 once with `LUMA-Setup.exe` from GitHub; after that LUMA finds new versions by itself.
 - **Updates from GitHub**: new versions are published as releases of the private repository `MrLosterino/luma`. LUMA checks it at every start (with this PC's GitHub login) and shows "Update verfügbar" → "Jetzt aktualisieren" → "Neu starten". To publish a new version: raise the version in `Cargo.toml`, then run `github-release.cmd`.
 - **Updates from inside LUMA**: Einstellungen → "Updates" (leave empty for GitHub) also takes a folder (also one shared with friends, e.g. OneDrive or Dropbox), a web address or a file as update source. A newer LUMA shows a bar with "Jetzt aktualisieren", then "Neu starten"; you can also simply drag a newer `LUMA.exe` or `LUMA-Setup.exe` into the window. "Diese Version für andere bereitstellen" puts your LUMA into the shared folder so the others can update from it. Works from 3.2.0 on (older files carry no version mark).

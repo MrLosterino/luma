@@ -542,3 +542,11 @@ Laden fehlgeschlagen: HTTP {}	Download failed: HTTP {}
 Auto-{}: {} gebannt	Auto-{}: {} banned
 Auto-{}: {} festgelegt	Auto-{}: {} locked in
 Selbsttest: Kurzmeldung	Self-test: notification
+Duo	Duo
+Trio	Trio
+Party ×{}	Party ×{}
+spielt zusammen mit:	plays together with:
+in deiner Lobby	in your lobby
+{} gemeinsame Spiele im selben Team	{} games together on the same team
+über die Party verbunden	linked through the party
+LUMA erkennt Partys an deiner Lobby und daran, wer zuletzt mindestens {}× im selben Team war.	LUMA spots parties from your lobby and from who was on the same team at least {}× recently.

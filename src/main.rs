@@ -19,6 +19,7 @@ mod meta;
 mod mock;
 mod monitor;
 mod news;
+mod party;
 mod queue;
 mod settings;
 mod stats;
@@ -465,6 +466,11 @@ fn self_test(out: &PathBuf) -> bool {
         calm.push((settled, after_idle, after_data));
     }
     let calm_ok = calm.iter().all(|c| c.1 == 0 && c.2 == 0);
+    // Partys: Demo hat dich + 1 Mitspieler in der Lobby, ein Duo im eigenen Team (gemeinsame
+    // Spiele) und ein Trio bei den Gegnern → 7 markierte Zeilen in 3 Farben.
+    let parties = party::detect(&shared.lock().unwrap());
+    let party_colors: std::collections::HashSet<usize> = parties.values().map(|p| p.color).collect();
+    let party_ok = live.party_rows >= 7 && parties.len() == 7 && party_colors.len() == 3;
     // Leistung: reine Zierde (Puls, Atmen) zeichnet im Hintergrund nicht dauernd neu,
     // bei aktivem Fenster schon. Danach eine Kurzmeldung („✓ …“) unten rechts.
     let focus = |t: f64, f: bool| egui::RawInput {
@@ -559,12 +565,12 @@ fn self_test(out: &PathBuf) -> bool {
         }
         frame_ms.push(format!("{name} {:.2}", t.elapsed().as_secs_f64() * 1000.0 / 30.0));
     }
-    let hud_ok = update_card && check_rows == checks::POINTS.len() && sizes_ok && en_ok && live.overview && live.overview_first && calm_ok && nav_ok && live.status_bar && live.player_rows >= 10 && live.rows_with_stats >= 10 && detail && search_ok && profile_ok && meta_ok && decor_ok && toasts_ok;
+    let hud_ok = update_card && check_rows == checks::POINTS.len() && sizes_ok && en_ok && live.overview && live.overview_first && calm_ok && nav_ok && live.status_bar && live.player_rows >= 10 && live.rows_with_stats >= 10 && detail && search_ok && profile_ok && meta_ok && decor_ok && toasts_ok && party_ok;
     let hud_detail = format!(
-        "Statusleiste {}, Spielerzeilen {}, davon mit Statistik {}, Build-Karte {}, eingebettete Detailansicht {}, Spielersuche gefunden {}, Anzeigetafel-Zeilen {}, anklickbare Spielernamen {}; Profil: Heute-Karte {}, Abschnitte {}, Spielkarten {}, Champion-Karten {}, LP-Diagramm {}, eigene Spiele {}, LP-Punkte {}, ganze Spiele geladen {}; Aktualisieren: Seite blieb stehen {}, Spielkarten währenddessen mind. {}, fertig {}; Meta-Seiten gezeichnet {}, Tier-Liste Champions {}, Augment-Karten {}, TFT-Items {}, News-Blöcke {}, Pick-&-Ban-Listen {}; ruhig (eingeschwungen/nach Pause/nach neuen Daten) Live {:?}, Profil {:?}, Tier {:?}; Seitenleiste (Einträge, eingeklappt) normal {:?}, auf Meta-Seite {:?}, eingeklappt {:?}; Übersicht (gezeichnet, vor den Spielern, Items, Spielerzeilen) bei 1520×940 {:?}, 1360×820 {:?}, 980×620 {:?}; Englisch: Spielerzeilen {}, Übersetzung {}; Selbstprüfung Zeilen {}; Update-Karte {}; Zier-Neuzeichnen im Hintergrund/aktiv {:?}; Kurzmeldungen sichtbar {} / nach 6 s {}; Bildzeit ms: {}",
+        "Statusleiste {}, Spielerzeilen {}, davon mit Statistik {}, Build-Karte {}, eingebettete Detailansicht {}, Spielersuche gefunden {}, Anzeigetafel-Zeilen {}, anklickbare Spielernamen {}; Profil: Heute-Karte {}, Abschnitte {}, Spielkarten {}, Champion-Karten {}, LP-Diagramm {}, eigene Spiele {}, LP-Punkte {}, ganze Spiele geladen {}; Aktualisieren: Seite blieb stehen {}, Spielkarten währenddessen mind. {}, fertig {}; Meta-Seiten gezeichnet {}, Tier-Liste Champions {}, Augment-Karten {}, TFT-Items {}, News-Blöcke {}, Pick-&-Ban-Listen {}; ruhig (eingeschwungen/nach Pause/nach neuen Daten) Live {:?}, Profil {:?}, Tier {:?}; Seitenleiste (Einträge, eingeklappt) normal {:?}, auf Meta-Seite {:?}, eingeklappt {:?}; Übersicht (gezeichnet, vor den Spielern, Items, Spielerzeilen) bei 1520×940 {:?}, 1360×820 {:?}, 980×620 {:?}; Englisch: Spielerzeilen {}, Übersetzung {}; Selbstprüfung Zeilen {}; Update-Karte {}; Zier-Neuzeichnen im Hintergrund/aktiv {:?}; Kurzmeldungen sichtbar {} / nach 6 s {}; Partys: markierte Zeilen {}, Spieler {}, Gruppen {}; Bildzeit ms: {}",
         live.status_bar, live.player_rows, live.rows_with_stats, live.build_card, detail, found.is_some(), board_rows, links,
         prof[0].today_card, prof[0].profile_sections, prof[0].match_cards, prof[1].pool_cards, prof[2].lp_chart, my_games, lp_points, details, kept, if min_cards == usize::MAX { 0 } else { min_cards }, refreshed,
-        meta.iter().filter(|d| d.meta_page).count(), meta[0].tier_rows, meta[1].augment_cards, meta[2].tft_items, meta[3].news_blocks, meta[4].pickban_lists, calm[0], calm[1], calm[2], nav[0], nav[1], nav[2], sizes[0], sizes[1], sizes[2], en_rows, en_ok, check_rows, update_card, decor, toasts, toasts_after, frame_ms.join(", ")
+        meta.iter().filter(|d| d.meta_page).count(), meta[0].tier_rows, meta[1].augment_cards, meta[2].tft_items, meta[3].news_blocks, meta[4].pickban_lists, calm[0], calm[1], calm[2], nav[0], nav[1], nav[2], sizes[0], sizes[1], sizes[2], en_rows, en_ok, check_rows, update_card, decor, toasts, toasts_after, live.party_rows, parties.len(), party_colors.len(), frame_ms.join(", ")
     );
 
     let report = json!({

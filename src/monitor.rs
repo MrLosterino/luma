@@ -123,6 +123,8 @@ pub struct Shared {
     /// Gesammelte Spieldaten (Items, Augmente, Siege je Champion) für
     /// Tier-Liste und Augmente.
     pub db: Arc<Mutex<ItemDb>>,
+    /// Spieler (puuid) der eigenen Lobby: wer mit dir zusammen in die Warteschlange ging.
+    pub lobby_party: Vec<String>,
 }
 
 impl Default for Shared {
@@ -156,6 +158,7 @@ impl Default for Shared {
             updated: HashMap::new(),
             refreshed: HashMap::new(),
             db: Arc::new(Mutex::new(ItemDb::default())),
+            lobby_party: Vec::new(),
         }
     }
 }
@@ -538,7 +541,18 @@ impl Monitor {
                 map = sess["gameData"]["queue"]["mapId"].as_i64().or(sess["map"]["id"].as_i64()).unwrap_or(0);
             }
         }
+        // Eigene Lobby: wer mit dir zusammen spielt (Party fürs eigene Team)
+        let lobby: Option<Vec<String>> = if matches!(phase, "Matchmaking" | "ReadyCheck" | "ChampSelect" | "GameStart" | "InProgress" | "Reconnect") {
+            api.get("/lol-lobby/v2/lobby").and_then(|v| v["members"].as_array().map(|m| m.iter().filter_map(|x| x["puuid"].as_str().filter(|p| !p.is_empty()).map(String::from)).collect()))
+        } else {
+            None
+        };
         let mut s = self.shared.lock().unwrap();
+        match lobby {
+            Some(l) if !l.is_empty() => s.lobby_party = l,
+            _ if phase == "None" || phase == "Lobby" => s.lobby_party.clear(),
+            _ => {}
+        }
         s.push_log(format!("Phase: {} → {}", phase_label(&prev), phase_label(phase)));
         s.phase = phase.to_string();
         s.phase_since = Instant::now();

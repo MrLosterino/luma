@@ -4,6 +4,7 @@
 use crate::ddragon;
 use crate::i18n::tr;
 use crate::icons::Icons;
+use crate::party::{self, Mate, PartyInfo};
 use crate::monitor::{self, BuildState, Cmd, GameState, Shared, Slot, StatsState};
 use crate::settings::Settings;
 use crate::stats::{self, PlayerStats, Tone};
@@ -117,6 +118,51 @@ pub struct DrawStats {
     pub toasts: usize,
     /// Schimmernde Platzhalter (Statistik lädt).
     pub skeletons: usize,
+    /// Spielerzeilen mit Party-Markierung.
+    pub party_rows: usize,
+}
+
+/// Farben der Partys (Gold bleibt dir selbst vorbehalten).
+const PARTY_COLORS: [Color32; 4] = [
+    Color32::from_rgb(0x38, 0xbd, 0xf8),
+    Color32::from_rgb(0xf4, 0x72, 0xb6),
+    Color32::from_rgb(0xa3, 0xe6, 0x35),
+    Color32::from_rgb(0xfb, 0x92, 0x3c),
+];
+
+fn party_color(i: usize) -> Color32 {
+    PARTY_COLORS[i % PARTY_COLORS.len()]
+}
+
+/// „Duo“, „Trio“ oder „Party ×4“.
+fn party_label(size: usize) -> String {
+    match size {
+        2 => tr("Duo"),
+        3 => tr("Trio"),
+        n => tr(format!("Party ×{n}")),
+    }
+}
+
+/// Hinweis beim Überfahren: mit wem und woher LUMA das weiß.
+fn party_tooltip(p: &PartyInfo) -> String {
+    let mut t = format!("{} – {}", party_label(p.size), tr("spielt zusammen mit:"));
+    for (name, how) in &p.mates {
+        let why = match how {
+            Mate::Lobby => tr("in deiner Lobby"),
+            Mate::Games(n) => tr(format!("{n} gemeinsame Spiele im selben Team")),
+            Mate::ViaParty => tr("über die Party verbunden"),
+        };
+        t += &format!("\n• {name} ({why})");
+    }
+    t += &format!("\n\n{}", tr(format!("LUMA erkennt Partys an deiner Lobby und daran, wer zuletzt mindestens {}× im selben Team war.", party::MIN_SHARED_GAMES)));
+    t
+}
+
+/// Zwei verschränkte Ringe (Kettenglied) als Party-Zeichen.
+fn link_icon(p: &egui::Painter, c: egui::Pos2, col: Color32) {
+    let s = Stroke::new(1.4, col);
+    p.circle_stroke(c - vec2(2.3, 0.0), 2.9, s);
+    p.circle_stroke(c + vec2(2.3, 0.0), 2.9, s);
 }
 
 /// Kurzmeldung unten rechts: seit wann (egui-Zeit), Text, geklappt.
@@ -200,6 +246,8 @@ pub struct App {
     /// Kurzmeldungen (Runen gesetzt, Spiel angenommen …) und bis wohin das Protokoll gelesen ist.
     toasts: Vec<Toast>,
     toast_seen: Instant,
+    /// Partys der Spieler im aktuellen Spiel (nach puuid), je Bild neu bestimmt.
+    parties: HashMap<String, PartyInfo>,
 }
 
 impl App {
@@ -245,6 +293,7 @@ impl App {
             update_since: crate::update::now(),
             update_poll: Instant::now(),
             toasts: Vec::new(),
+            parties: HashMap::new(),
             // Prüfbild mit Kurzmeldungen: auch die Meldungen von vor dem Fensterstart zeigen
             toast_seen: if shot_toasts {
                 Instant::now().checked_sub(std::time::Duration::from_secs(3600)).unwrap_or_else(Instant::now)
@@ -588,6 +637,7 @@ impl App {
                 ui.multiply_opacity(t);
                 ui.add_space((1.0 - t) * 18.0);
                 self.update_banner(ui);
+                self.parties = if self.page == Page::Live && !(s.team.is_empty() && s.enemies.is_empty()) { party::detect(&s) } else { HashMap::new() };
                 let mut area = ScrollArea::vertical().id_salt("main_scroll").auto_shrink([false, false]);
                 // Prüfbild der Spielerliste: LUMA_SHOT_PLAYERS=<Pixel> scrollt so weit nach unten
                 if let Some(y) = self.screenshot.as_ref().and_then(|_| std::env::var("LUMA_SHOT_PLAYERS").ok()).and_then(|v| v.parse::<f32>().ok()) {
@@ -1205,7 +1255,12 @@ impl App {
         let selected = self.selected.as_ref().is_some_and(|(p, _)| *p == slot.puuid && !p.is_empty());
         let height = 66.0;
         let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::click());
+        let party = self.parties.get(&slot.puuid).cloned();
         let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+        let resp = match &party {
+            Some(p) => resp.on_hover_text(party_tooltip(p)),
+            None => resp,
+        };
         let h = ui.ctx().animate_bool_with_time(resp.id.with("hover"), resp.hovered(), 0.15);
         let sel = ui.ctx().animate_bool_with_time(resp.id.with("sel"), selected, 0.2);
         // beim Überfahren leicht anheben, beim Erscheinen von rechts hereingleiten
@@ -1218,6 +1273,14 @@ impl App {
         ui.painter().rect_stroke(rect, CornerRadius::same(10), Stroke::new(1.0, alpha(ACCENT, (sel * 170.0) as u8)), egui::StrokeKind::Inside);
         if slot.is_me {
             ui.painter().rect_filled(Rect::from_min_size(rect.min + vec2(0.0, 10.0), vec2(3.0, height - 20.0)), CornerRadius::same(2), GOLD);
+        }
+        // Party: farbige Kante rechts, in jeder Zeile derselben Party gleich
+        if let Some(p) = &party {
+            let col = party_color(p.color);
+            let edge = Rect::from_min_size(pos2(rect.right() - 3.0, rect.top() + 10.0), vec2(3.0, height - 20.0));
+            ui.painter().rect_filled(edge, CornerRadius::same(2), col);
+            ui.painter().rect_stroke(rect, CornerRadius::same(10), Stroke::new(1.0, alpha(col, 60)), egui::StrokeKind::Inside);
+            self.drawn.party_rows += 1;
         }
         if resp.clicked() && !slot.puuid.is_empty() {
             self.selected = if selected { None } else { Some((slot.puuid.clone(), slot.name.clone())) };
@@ -1286,23 +1349,31 @@ impl App {
             // Hinweise (Main, Serie, …) klein und übereinander am rechten Rand
             let free_left = ui.cursor().min.x + 4.0;
             let right = rect.right() - 10.0;
-            let tags: Vec<(String, Tone)> = p.tags(slot.champion).into_iter().take(2).collect();
+            // Party zuerst (mit Kettenglied), dann höchstens noch ein Hinweis
+            let mut tags: Vec<(String, Color32, bool)> = Vec::new();
+            if let Some(pi) = &party {
+                tags.push((party_label(pi.size), party_color(pi.color), true));
+            }
+            let room = 2 - tags.len();
+            tags.extend(p.tags(slot.champion).into_iter().take(room).map(|(t, tone)| (tr(&t), if tone == Tone::Good { GOOD } else { LOSS }, false)));
             let n = tags.len() as f32;
             let chip_h = 19.0;
             let mut y = rect.center().y - (n * chip_h + (n - 1.0).max(0.0) * 4.0) / 2.0;
-            for (tag, tone) in tags {
-                let col = if tone == Tone::Good { GOOD } else { LOSS };
+            for (text, col, link) in tags {
                 // zu breit: erst etwas kleiner schreiben (bis 80 %), sonst weglassen
-                let text = tr(&(tag));
-                let size = fit_size(ui, &text, 11.0, right - free_left - 14.0);
+                let icon_w = if link { 14.0 } else { 0.0 };
+                let size = fit_size(ui, &text, 11.0, right - free_left - 14.0 - icon_w);
                 let galley = ui.painter().layout_no_wrap(text, FontId::proportional(size), col);
-                let w = galley.size().x + 14.0;
+                let w = galley.size().x + 14.0 + icon_w;
                 if right - w < free_left {
                     continue;
                 }
                 let r = Rect::from_min_size(pos2(right - w, y), vec2(w, chip_h));
-                ui.painter().rect_filled(r, CornerRadius::same(5), alpha(col, 30));
-                ui.painter().galley(pos2(r.left() + 7.0, r.center().y - galley.size().y / 2.0), galley, col);
+                ui.painter().rect_filled(r, CornerRadius::same(5), alpha(col, if link { 40 } else { 30 }));
+                if link {
+                    link_icon(ui.painter(), pos2(r.left() + 12.0, r.center().y), col);
+                }
+                ui.painter().galley(pos2(r.left() + 7.0 + icon_w, r.center().y - galley.size().y / 2.0), galley, col);
                 y += chip_h + 4.0;
             }
         } else if matches!(st, Some(StatsState::Loading)) {

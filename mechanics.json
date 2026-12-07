@@ -326,7 +326,7 @@
     {
       "name": "app version",
       "group": "app",
-      "value": "3.2.5",
+      "value": "3.2.6",
       "source": "Cargo.toml (shown in title, sidebar, settings, exe version info)"
     },
     {
@@ -926,7 +926,7 @@
     {
       "name": "version",
       "group": "version",
-      "value": "3.2.5",
+      "value": "3.2.6",
       "source": "Cargo.toml"
     },
     {
@@ -1115,6 +1115,36 @@
       "group": "updates",
       "value": "never started (stayed on 'Suche nach Updates …')",
       "source": "person's screenshot attachments/picture-25.png; update.rs before 3.2.5"
+    },
+    {
+      "name": "party min shared games",
+      "group": "parties",
+      "value": 2,
+      "source": "estimated (party.rs MIN_SHARED_GAMES)"
+    },
+    {
+      "name": "party shared game means",
+      "group": "parties",
+      "value": "same game id and same team id in both players' recent games",
+      "source": "party.rs team_parties"
+    },
+    {
+      "name": "own party source",
+      "group": "parties",
+      "value": "GET /lol-lobby/v2/lobby members[].puuid",
+      "source": "monitor.rs on_phase_enter (real client unverified)"
+    },
+    {
+      "name": "party colours",
+      "group": "parties",
+      "value": "cyan, pink, lime, orange",
+      "source": "ui.rs PARTY_COLORS"
+    },
+    {
+      "name": "party self-test",
+      "group": "parties",
+      "value": "7 rows, 7 players, 3 groups in the demo game",
+      "source": "shots/selftest.json hud"
     }
   ]
 }
