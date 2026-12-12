@@ -75,6 +75,8 @@ pub struct BuildState {
 
 #[derive(Clone, Debug, Default)]
 pub struct Counters {
+    /// Wie oft ein Build-Stil gewählt wurde.
+    pub style_changes: u32,
     pub accepted: u32,
     pub rune_pages: u32,
     pub item_builds: u32,
@@ -84,6 +86,9 @@ pub struct Counters {
     pub auto_picks: u32,
     /// Windows-Meldungen ausgelöst (im Demo-Modus nur gezählt, nicht gezeigt).
     pub notices: u32,
+    /// Ganze Mayhem-Spiele im Hintergrund ausgewertet und die Spieler-Spiele daraus.
+    pub harvested_games: u32,
+    pub harvested_samples: u32,
     pub phases: Vec<String>,
 }
 
@@ -196,6 +201,9 @@ pub enum GameState {
 pub enum Cmd {
     Settings(Settings),
     ApplyBuild,
+    /// Build-Stil für einen Champion wählen (`None` = Standard); ist der Build schon gesetzt,
+    /// werden die Items im neuen Stil neu geschrieben.
+    BuildStyle { champ: i64, style: Option<String> },
     LoadStats { puuid: String, name: String, force: bool },
     Search(String),
     /// Profil eines Spielers öffnen, den man schon kennt (z.B. aus einer Anzeigetafel).
@@ -228,6 +236,8 @@ pub struct Monitor {
     speed: f64,
     db: Arc<Mutex<ItemDb>>,
     jobs: Arc<WorkQueue<Job>>,
+    /// Ganze Spiele, die für die Augment-/Item-Statistik nachgeladen werden.
+    harvest: Arc<Harvest>,
     // Zustand je Phase
     last_phase: Option<String>,
     ready_since: Option<Instant>,
@@ -273,6 +283,7 @@ impl Monitor {
             speed,
             db,
             jobs: Arc::new(WorkQueue::default()),
+            harvest: Arc::new(Harvest::default()),
             last_phase: None,
             ready_since: None,
             accepted_this_check: false,
@@ -306,20 +317,26 @@ impl Monitor {
     /// Startet den Wächter und die Statistik-Helfer im Hintergrund.
     pub fn spawn(mut self, rx: Receiver<Cmd>, repaint: impl Fn() + Send + Sync + 'static) {
         let repaint = Arc::new(repaint);
+        let demo = self.settings.demo;
+        {
+            let (h, api, db, shared) = (self.harvest.clone(), self.api.clone(), self.db.clone(), self.shared.clone());
+            std::thread::spawn(move || harvest_worker(h, api, db, shared, demo));
+        }
         {
             let db = self.db.clone();
             let shared = self.shared.clone();
             std::thread::spawn(move || {
-                let loaded = ItemDb::load();
+                let mut loaded = ItemDb::load();
+                loaded.ephemeral = demo;
                 let n = loaded.samples.len();
                 *db.lock().unwrap() = loaded;
                 shared.lock().unwrap().item_samples = n;
             });
         }
         for _ in 0..STATS_WORKERS {
-            let (jobs, api, shared, db, r, games) =
-                (self.jobs.clone(), self.api.clone(), self.shared.clone(), self.db.clone(), repaint.clone(), self.settings.stats_games);
-            std::thread::spawn(move || stats_worker(jobs, api, shared, db, games, r));
+            let (jobs, api, shared, db, r, games, h) =
+                (self.jobs.clone(), self.api.clone(), self.shared.clone(), self.db.clone(), repaint.clone(), self.settings.stats_games, self.harvest.clone());
+            std::thread::spawn(move || stats_worker(jobs, api, shared, db, games, r, h));
         }
         std::thread::spawn(move || loop {
             let interval = self.tick();
@@ -353,6 +370,7 @@ impl Monitor {
                     self.apply_build(b.champion, &b.position, &b.group, true);
                 }
             }
+            Cmd::BuildStyle { champ, style } => self.set_build_style(champ, style),
             Cmd::LoadStats { puuid, name, force } => {
                 if force {
                     self.requested.remove(&puuid);
@@ -396,8 +414,14 @@ impl Monitor {
                 }
                 let api = self.api();
                 let shared = self.shared.clone();
+                let db = self.db.clone();
                 std::thread::spawn(move || {
                     let res = stats::fetch_game(api.as_ref(), id);
+                    if let Some(d) = &res {
+                        let mut db = db.lock().unwrap();
+                        db.add_detail(d);
+                        db.save();
+                    }
                     let mut s = shared.lock().unwrap();
                     s.games.insert(id, res.map(|d| GameState::Ready(Arc::new(d))).unwrap_or(GameState::Failed));
                 });
@@ -416,12 +440,17 @@ impl Monitor {
                 }
                 let api = self.api();
                 let shared = self.shared.clone();
+                let db = self.db.clone();
                 // nacheinander, damit der Client nicht mit 20 Anfragen auf einmal belastet wird
                 std::thread::spawn(move || {
                     for id in todo {
                         let res = stats::fetch_game(api.as_ref(), id);
+                        if let Some(d) = &res {
+                            db.lock().unwrap().add_detail(d);
+                        }
                         shared.lock().unwrap().games.insert(id, res.map(|d| GameState::Ready(Arc::new(d))).unwrap_or(GameState::Failed));
                     }
+                    db.lock().unwrap().save();
                 });
             }
         }
@@ -752,7 +781,7 @@ impl Monitor {
         // Fehlten beim Setzen noch Item-Daten (z. B. weil die Mitspieler-Statistik
         // noch lud), den Item-Build nachreichen, sobald Daten da sind.
         if locked && self.applied_for.as_ref() == Some(&key) && self.items_missing && (self.settings.auto_items) {
-            let plan = self.db.lock().unwrap().recommend(my_champ, &group);
+            let plan = self.recommend_for(my_champ, &group);
             if !plan.is_empty() {
                 self.items_missing = false;
                 let res = builds::apply_items(api.as_ref(), &plan, &self.settings.item_method);
@@ -859,8 +888,50 @@ impl Monitor {
     fn plan_build(&self, api: &Api, champ: i64, position: &str, group: &str) -> BuildState {
         let map = { let m = self.shared.lock().unwrap().map_id; if m > 0 { m } else { builds::map_for_group(group) } };
         let runes = builds::recommended_runes(api.as_ref(), champ, position, map);
-        let items = Some(self.db.lock().unwrap().recommend(champ, group)).filter(|p| !p.is_empty());
+        let items = Some(self.recommend_for(champ, group)).filter(|p| !p.is_empty());
         BuildState { champion: champ, group: group.to_string(), position: position.to_string(), runes, items, ..Default::default() }
+    }
+
+    /// Item-Empfehlung im gewählten Stil des Champions (sonst Standard).
+    fn recommend_for(&self, champ: i64, group: &str) -> ItemPlan {
+        let want = self.settings.build_styles.get(&champ.to_string()).and_then(|k| builds::BuildStyle::from_key(k));
+        self.db.lock().unwrap().recommend_style(champ, group, want)
+    }
+
+    /// Stil wählen: Empfehlung neu berechnen; war der Build schon gesetzt, die Items neu schreiben.
+    fn set_build_style(&mut self, champ: i64, style: Option<String>) {
+        match style {
+            Some(k) => self.settings.build_styles.insert(champ.to_string(), k),
+            None => self.settings.build_styles.remove(&champ.to_string()),
+        };
+        let Some(b) = self.shared.lock().unwrap().build.clone().filter(|b| b.champion == champ) else { return };
+        let plan = Some(self.recommend_for(champ, &b.group)).filter(|p| !p.is_empty());
+        let mut msg = None;
+        if b.applied && !b.info_only {
+            if let Some(p) = &plan {
+                let api = self.api();
+                let label = p.style.map(|s| s.label()).unwrap_or("Standard");
+                msg = Some(match builds::apply_items(api.as_ref(), p, &self.settings.item_method) {
+                    Ok(m) => (true, format!("{m} (Stil {label})")),
+                    Err(e) => (false, e),
+                });
+            }
+        }
+        let mut s = self.shared.lock().unwrap();
+        s.counters.style_changes += 1;
+        if let Some((ok, m)) = &msg {
+            if *ok {
+                s.counters.item_builds += 1;
+            }
+            s.push_log(if *ok { format!("✓ {m}") } else { format!("✗ {m}") });
+        }
+        if let Some(bb) = s.build.as_mut().filter(|bb| bb.champion == champ) {
+            bb.items = plan;
+            if let Some(m) = msg {
+                bb.messages.retain(|(ok, _)| *ok);
+                bb.messages.push(m);
+            }
+        }
     }
 
     fn apply_build(&mut self, champ: i64, position: &str, group: &str, manual: bool) {
@@ -1155,7 +1226,66 @@ impl Monitor {
     }
 }
 
-fn stats_worker(jobs: Arc<WorkQueue<Job>>, api: Arc<RwLock<Api>>, shared: Arc<Mutex<Shared>>, db: Arc<Mutex<ItemDb>>, games: u32, repaint: Arc<dyn Fn() + Send + Sync>) {
+/// So viele ganze Spiele lädt LUMA je Start höchstens nach (schont den Client).
+pub const HARVEST_MAX: u32 = 400;
+/// Pause zwischen zwei nachgeladenen Spielen.
+pub const HARVEST_PAUSE_MS: u64 = 200;
+/// Je Spieler höchstens so viele seiner letzten Mayhem-Spiele.
+pub const HARVEST_PER_PLAYER: usize = 10;
+
+/// Warteschlange der ganzen Spiele, die für die Statistik nachgeladen werden.
+#[derive(Default)]
+pub struct Harvest {
+    queue: WorkQueue<i64>,
+    queued: Mutex<HashSet<i64>>,
+}
+
+impl Harvest {
+    fn offer(&self, id: i64) {
+        if id > 0 && self.queued.lock().unwrap().insert(id) {
+            self.queue.push(id);
+        }
+    }
+}
+
+/// Lädt ganze ARAM: Mayhem-Spiele aus den Verläufen aller gesehenen Spieler nach: jedes bringt
+/// Augmente und Items von zehn Spielern statt einem. So wächst die Augment-Statistik viel
+/// schneller, auch für selten gespielte Champions.
+fn harvest_worker(h: Arc<Harvest>, api: Arc<RwLock<Api>>, db: Arc<Mutex<ItemDb>>, shared: Arc<Mutex<Shared>>, demo: bool) {
+    let mut done = 0u32;
+    let mut since_save = 0usize;
+    loop {
+        let id = h.queue.pop();
+        if done >= HARVEST_MAX {
+            continue;
+        }
+        if db.lock().unwrap().has_detail(id) {
+            continue;
+        }
+        let a = api.read().unwrap().clone();
+        let Some(d) = stats::fetch_game(a.as_ref(), id) else { continue };
+        done += 1;
+        let n = {
+            let mut db = db.lock().unwrap();
+            let n = db.add_detail(&d);
+            since_save += n;
+            if since_save >= 30 || h.queued.lock().unwrap().len() as u32 <= done {
+                db.save();
+                since_save = 0;
+            }
+            n
+        };
+        {
+            let mut s = shared.lock().unwrap();
+            s.counters.harvested_games += 1;
+            s.counters.harvested_samples += n as u32;
+            s.item_samples += n;
+        }
+        std::thread::sleep(Duration::from_millis(if demo { 20 } else { HARVEST_PAUSE_MS }));
+    }
+}
+
+fn stats_worker(jobs: Arc<WorkQueue<Job>>, api: Arc<RwLock<Api>>, shared: Arc<Mutex<Shared>>, db: Arc<Mutex<ItemDb>>, games: u32, repaint: Arc<dyn Fn() + Send + Sync>, harvest: Arc<Harvest>) {
     loop {
         let job = jobs.pop();
         let a = api.read().unwrap().clone();
@@ -1183,6 +1313,12 @@ fn stats_worker(jobs: Arc<WorkQueue<Job>>, api: Arc<RwLock<Api>>, shared: Arc<Mu
             let mut added = false;
             for g in &st.games {
                 added |= d.add_game(g);
+            }
+            // ganze Mayhem-Spiele dieses Spielers zum Nachladen anbieten
+            for g in st.games.iter().filter(|g| builds::mode_group(g.queue_id, &g.mode) == "KIWI" && !g.remake()).take(HARVEST_PER_PLAYER) {
+                if !d.has_detail(g.game_id) {
+                    harvest.offer(g.game_id);
+                }
             }
             if added {
                 d.save();

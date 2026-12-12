@@ -138,7 +138,7 @@ impl App {
             ui.multiply_opacity(t);
             ui.add_space((1.0 - t) * 12.0);
             let bg = ui.painter().add(egui::Shape::Noop);
-            let resp = card_frame().show(ui, |ui| {
+            let resp = glass_card(ui, |ui| {
                 ui.set_width(ui.available_width());
                 let mut better = 0;
                 let mut compared = 0;

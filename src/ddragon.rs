@@ -30,6 +30,36 @@ pub struct Item {
     pub gold: i64,
     pub complete: bool,
     pub boots: bool,
+    /// Werte aus item.json „stats“: Fähigkeitsstärke, Angriffsschaden, Krit-Chance,
+    /// Angriffstempo (Anteil), Leben, Rüstung, Magieresistenz.
+    pub ap: f32,
+    pub ad: f32,
+    pub crit: f32,
+    pub aspd: f32,
+    pub hp: f32,
+    pub armor: f32,
+    pub mr: f32,
+    /// Item-Kennzeichen „SpellDamage“ / „Damage“ (manche Items geben den Wert ohne „stats“).
+    pub magic_tag: bool,
+    pub damage_tag: bool,
+}
+
+impl Item {
+    pub fn is_ap(&self) -> bool {
+        self.ap > 0.0 || self.magic_tag
+    }
+    pub fn is_ad(&self) -> bool {
+        self.ad > 0.0 || self.damage_tag
+    }
+    pub fn is_crit(&self) -> bool {
+        self.crit > 0.0
+    }
+    pub fn is_as(&self) -> bool {
+        self.aspd > 0.0
+    }
+    pub fn is_def(&self) -> bool {
+        self.hp > 0.0 || self.armor > 0.0 || self.mr > 0.0
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -242,6 +272,7 @@ pub fn load_blocking() {
             let gold = it["gold"]["total"].as_i64().unwrap_or(0);
             let purchasable = it["gold"]["purchasable"].as_bool().unwrap_or(true);
             let boots = tags.contains(&"Boots");
+            let st = |k: &str| it["stats"][k].as_f64().unwrap_or(0.0) as f32;
             data.items.insert(
                 id,
                 Item {
@@ -250,6 +281,15 @@ pub fn load_blocking() {
                     gold,
                     complete: into_empty && purchasable && it.get("requiredAlly").is_none() && !boots,
                     boots,
+                    ap: st("FlatMagicDamageMod"),
+                    ad: st("FlatPhysicalDamageMod"),
+                    crit: st("FlatCritChanceMod"),
+                    aspd: st("PercentAttackSpeedMod"),
+                    hp: st("FlatHPPoolMod"),
+                    armor: st("FlatArmorMod"),
+                    mr: st("FlatSpellBlockMod"),
+                    magic_tag: tags.contains(&"SpellDamage"),
+                    damage_tag: tags.contains(&"Damage"),
                 },
             );
         }
@@ -348,8 +388,35 @@ fn builtin() -> GameData {
         (2003, "Heiltrank", 50, false, false),
         (2055, "Kontrollwächter", 75, false, false),
     ];
+    // Werte wie in item.json 16.24.1 (ap, ad, crit, aspd, hp, armor, mr)
+    let stats: &[(i64, [f32; 7])] = &[
+        (3089, [130.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]),
+        (3157, [105.0, 0.0, 0.0, 0.0, 0.0, 50.0, 0.0]),
+        (4645, [110.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]),
+        (6655, [100.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]),
+        (3135, [95.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]),
+        (3031, [0.0, 75.0, 0.25, 0.0, 0.0, 0.0, 0.0]),
+        (3094, [0.0, 0.0, 0.25, 0.35, 0.0, 0.0, 0.0]),
+        (3036, [0.0, 35.0, 0.25, 0.0, 0.0, 0.0, 0.0]),
+        (6672, [0.0, 45.0, 0.0, 0.4, 0.0, 0.0, 0.0]),
+        (3072, [0.0, 80.0, 0.0, 0.0, 0.0, 0.0, 0.0]),
+        (3068, [0.0, 0.0, 0.0, 0.0, 350.0, 50.0, 0.0]),
+        (3075, [0.0, 0.0, 0.0, 0.0, 150.0, 75.0, 0.0]),
+        (3065, [0.0, 0.0, 0.0, 0.0, 400.0, 0.0, 50.0]),
+        (3143, [0.0, 0.0, 0.0, 0.0, 350.0, 75.0, 0.0]),
+        (3190, [0.0, 0.0, 0.0, 0.0, 200.0, 30.0, 30.0]),
+        (3107, [30.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]),
+        (3504, [45.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]),
+        (3071, [0.0, 45.0, 0.0, 0.0, 400.0, 0.0, 0.0]),
+        (6333, [0.0, 60.0, 0.0, 0.0, 0.0, 50.0, 0.0]),
+        (3153, [0.0, 40.0, 0.0, 0.25, 0.0, 0.0, 0.0]),
+    ];
     for &(id, name, gold, complete, boots) in items {
-        d.items.insert(id, Item { id, name: name.into(), gold, complete, boots });
+        let v = stats.iter().find(|s| s.0 == id).map(|s| s.1).unwrap_or_default();
+        d.items.insert(
+            id,
+            Item { id, name: name.into(), gold, complete, boots, ap: v[0], ad: v[1], crit: v[2], aspd: v[3], hp: v[4], armor: v[5], mr: v[6], magic_tag: v[0] > 0.0, damage_tag: v[1] > 0.0 },
+        );
     }
     let runes: &[(i64, &str, i64)] = &[
         (8100, "Herrschaft", 8100), (8112, "Elektrisieren", 8100), (8139, "Geschmack von Blut", 8100),

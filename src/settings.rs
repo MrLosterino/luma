@@ -68,6 +68,9 @@ pub struct Settings {
     pub update_auto: bool,
     /// Windows-Meldung mit Ton, wenn LUMA im Hintergrund ist (Spiel gefunden, Build gesetzt).
     pub notify_desktop: bool,
+    /// Gewählter Build-Stil je Champion (Schlüssel: Champion-Nummer, Wert: „ap“, „crit“ …);
+    /// fehlt einer, gilt der Standard.
+    pub build_styles: std::collections::HashMap<String, String>,
 }
 
 impl Default for Settings {
@@ -103,6 +106,7 @@ impl Default for Settings {
             update_source: String::new(),
             update_auto: true,
             notify_desktop: true,
+            build_styles: Default::default(),
         }
     }
 }

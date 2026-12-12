@@ -307,10 +307,11 @@ fn self_test(out: &PathBuf) -> bool {
     // Update: Marken erkennen, Prüfdatei in einem Temp-Ordner ersetzen (nie die echte Datei)
     let (up_ok, up_detail) = update::self_check(&std::env::temp_dir().join("luma-update-selftest"));
     // Windows-Meldungen: „Spiel gefunden“ und „Build gesetzt“ ausgelöst (Demo: nur gezählt)
-    let act_ok = c.accepted >= 1 && c.rune_pages >= 1 && c.spells >= 1 && c.item_builds >= 1 && pb_ok && up_ok && c.notices >= 2;
+    // ganze Mayhem-Spiele der Mitspieler nachgeladen (alle zehn Spieler mit Augmenten)
+    let act_ok = c.harvested_games >= 1 && c.harvested_samples >= 1 && c.accepted >= 1 && c.rune_pages >= 1 && c.spells >= 1 && c.item_builds >= 1 && pb_ok && up_ok && c.notices >= 2;
     let act_detail = format!(
-        "angenommen {}, Runenseiten {}, Zauber {}, Item-Builds {}, Statistiken {}, Windows-Meldungen {}; {}; Update: {}",
-        c.accepted, c.rune_pages, c.spells, c.item_builds, c.stats_loaded, c.notices, pb_detail, up_detail
+        "ganze Mayhem-Spiele ausgewertet {} (+{} Spieler-Builds); angenommen {}, Runenseiten {}, Zauber {}, Item-Builds {}, Statistiken {}, Windows-Meldungen {}; {}; Update: {}",
+        c.harvested_games, c.harvested_samples, c.accepted, c.rune_pages, c.spells, c.item_builds, c.stats_loaded, c.notices, pb_detail, up_detail
     );
 
     // hud: die Oberfläche einmal ohne Fenster zeichnen und zählen, was sichtbar ist
@@ -324,6 +325,90 @@ fn self_test(out: &PathBuf) -> bool {
         ctx.run_ui(raw(), |ui| app.draw(ui)).textures_delta.clear();
     }
     let live = app.drawn.clone();
+    // Build-Stile: ein Champion mit mehreren Stilen, jeder Build nur mit passenden Items;
+    // dann für den eigenen Champion einen anderen Stil wählen → Items im neuen Stil gesetzt.
+    let styles_detail;
+    let mut test_champ: Option<(i64, builds::ItemPlan)> = None;
+    let styles_ok = {
+        let db = shared.lock().unwrap().db.clone();
+        let db = db.lock().unwrap();
+        let mut champs: Vec<i64> = db.samples.iter().filter(|x| x.g == "KIWI").map(|x| x.c).collect();
+        champs.sort();
+        champs.dedup();
+        let multi: Vec<(i64, builds::ItemPlan)> = champs.iter().map(|c| (*c, db.recommend(*c, "KIWI"))).filter(|(_, p)| p.styles.len() >= 2).collect();
+        let fits_all = |p: &builds::ItemPlan| {
+            let st = p.style.unwrap();
+            p.core.iter().chain(&p.situational).all(|i| ddragon::item(i.id).is_some_and(|it| st.fits(&it)))
+        };
+        let mut checked = 0;
+        let mut ok = !multi.is_empty();
+        for (c, p) in multi.iter().take(12) {
+            ok &= fits_all(p) && p.style == p.standard;
+            for o in p.styles.iter().skip(1) {
+                let alt = db.recommend_style(*c, "KIWI", Some(o.style));
+                ok &= alt.style == Some(o.style) && alt.custom_style() && !alt.core.is_empty() && fits_all(&alt) && !alt.standard_core.is_empty();
+                checked += 1;
+            }
+        }
+        let sample: Vec<String> = multi.iter().take(4).map(|(c, p)| format!("{} {}", ddragon::champion_name(*c), p.styles.iter().map(|o| o.style.label()).collect::<Vec<_>>().join("/"))).collect();
+        styles_detail = format!("Champions mit mehreren Stilen {}, geprüfte andere Stile {}, z. B. {}", multi.len(), checked, sample.join(", "));
+        test_champ = multi.first().map(|(c, p)| (*c, p.clone()));
+        ok && checked >= 1
+    };
+    // eigenen Champion umstellen (nur im Demo-Client und im Speicher des Prüf-Monitors)
+    // Hat der eigene Demo-Champion nur einen Stil, kurz einen gesetzten Build mit mehreren
+    // Stilen vorgeben (nur im Speicher; danach wieder der echte).
+    let real_build = shared.lock().unwrap().build.clone();
+    if !real_build.as_ref().and_then(|b| b.items.as_ref()).is_some_and(|p| p.styles.len() >= 2) {
+        if let (Some(rb), Some((c, p))) = (&real_build, &test_champ) {
+            let mut fake = rb.clone();
+            fake.champion = *c;
+            fake.group = "KIWI".into();
+            fake.items = Some(p.clone());
+            fake.applied = true;
+            fake.info_only = false;
+            shared.lock().unwrap().build = Some(fake);
+        }
+    }
+    let (style_cmd_ok, style_cmd_detail) = {
+        let b = shared.lock().unwrap().build.clone();
+        match b.as_ref().and_then(|b| b.items.as_ref().map(|p| (b.champion, p.clone()))) {
+            Some((champ, p)) if p.styles.len() >= 2 => {
+                let alt = p.styles[1].style;
+                let before = shared.lock().unwrap().counters.item_builds;
+                let _ = tx.send(monitor::Cmd::BuildStyle { champ, style: Some(alt.key().into()) });
+                let start = Instant::now();
+                let mut got = false;
+                while start.elapsed() < Duration::from_secs(10) && !got {
+                    std::thread::sleep(Duration::from_millis(50));
+                    let sh = shared.lock().unwrap();
+                    got = sh.build.as_ref().and_then(|b| b.items.as_ref()).is_some_and(|p| p.style == Some(alt)) && sh.counters.style_changes >= 1;
+                }
+                let after = shared.lock().unwrap().counters.item_builds;
+                app.settings.build_styles.insert(champ.to_string(), alt.key().into());
+                for _ in 0..3 {
+                    ctx.run_ui(raw(), |ui| app.draw(ui)).textures_delta.clear();
+                }
+                let shown = (app.drawn.style_chips, app.drawn.standard_row);
+                // zurück zum Standard
+                let _ = tx.send(monitor::Cmd::BuildStyle { champ, style: None });
+                app.settings.build_styles.remove(&champ.to_string());
+                let start = Instant::now();
+                let mut back = false;
+                while start.elapsed() < Duration::from_secs(10) && !back {
+                    std::thread::sleep(Duration::from_millis(50));
+                    back = shared.lock().unwrap().build.as_ref().and_then(|b| b.items.as_ref()).is_some_and(|p| !p.custom_style());
+                }
+                let rewritten = after > before;
+                (got && back && rewritten && shown.0 >= 2 && shown.1, format!("eigener Champion {}: Stil {} gewählt {}, Items neu gesetzt {}, Chips {}, Standard-Zeile {}, zurück zum Standard {}", ddragon::champion_name(champ), alt.label(), got, rewritten, shown.0, shown.1, back))
+            }
+            _ => (false, "kein Build mit mehreren Stilen zum Wählen".to_string()),
+        }
+    };
+    shared.lock().unwrap().build = real_build;
+    for _ in 0..2 {
+        ctx.run_ui(raw(), |ui| app.draw(ui)).textures_delta.clear();
+    }
     // Spieler anklicken → Statistik erscheint eingebettet
     app.selected = s.team.iter().find(|t| !t.is_me).map(|t| (t.puuid.clone(), t.name.clone()));
     for _ in 0..2 {
@@ -596,12 +681,12 @@ fn self_test(out: &PathBuf) -> bool {
         }
         frame_ms.push(format!("{name} {:.2}", t.elapsed().as_secs_f64() * 1000.0 / 30.0));
     }
-    let hud_ok = update_card && check_rows == checks::POINTS.len() && sizes_ok && en_ok && live.overview && live.overview_first && calm_ok && nav_ok && live.status_bar && live.player_rows >= 10 && live.rows_with_stats >= 10 && detail && search_ok && profile_ok && meta_ok && decor_ok && toasts_ok && party_ok && known_rows >= 3 && idle_ok;
+    let hud_ok = update_card && check_rows == checks::POINTS.len() && sizes_ok && en_ok && live.overview && live.overview_first && calm_ok && nav_ok && live.status_bar && live.player_rows >= 10 && live.rows_with_stats >= 10 && detail && search_ok && profile_ok && meta_ok && decor_ok && toasts_ok && party_ok && known_rows >= 3 && idle_ok && styles_ok && style_cmd_ok;
     let hud_detail = format!(
-        "Statusleiste {}, Spielerzeilen {}, davon mit Statistik {}, Build-Karte {}, eingebettete Detailansicht {}, Spielersuche gefunden {}, Anzeigetafel-Zeilen {}, anklickbare Spielernamen {}; Profil: Heute-Karte {}, Abschnitte {}, Spielkarten {}, Champion-Karten {}, LP-Diagramm {}, eigene Spiele {}, LP-Punkte {}, ganze Spiele geladen {}; Aktualisieren: Seite blieb stehen {}, Spielkarten währenddessen mind. {}, fertig {}; Meta-Seiten gezeichnet {}, Tier-Liste Champions {}, Augment-Karten {}, TFT-Items {}, News-Blöcke {}, Pick-&-Ban-Listen {}; ruhig (eingeschwungen/nach Pause/nach neuen Daten) Live {:?}, Profil {:?}, Tier {:?}; Seitenleiste (Einträge, eingeklappt) normal {:?}, auf Meta-Seite {:?}, eingeklappt {:?}; Übersicht (gezeichnet, vor den Spielern, Items, Spielerzeilen) bei 1520×940 {:?}, 1360×820 {:?}, 980×620 {:?}; Englisch: Spielerzeilen {}, Übersetzung {}; Selbstprüfung Zeilen {}; Update-Karte {}; Zier-Neuzeichnen im Hintergrund/aktiv {:?}; Kurzmeldungen sichtbar {} / nach 6 s {}; Partys: markierte Zeilen {}, Spieler {}, Gruppen {}; Letztes Spiel {}, Form {}, „Kennst du schon“-Zeilen {}; Symbole Seitenleiste {:?}, Werte-Symbole {}; Startseite (Profilkopf, Letztes Spiel, Heute, Spielkarten) {:?}; Bildzeit ms: {}",
+        "Statusleiste {}, Spielerzeilen {}, davon mit Statistik {}, Build-Karte {}, eingebettete Detailansicht {}, Spielersuche gefunden {}, Anzeigetafel-Zeilen {}, anklickbare Spielernamen {}; Profil: Heute-Karte {}, Abschnitte {}, Spielkarten {}, Champion-Karten {}, LP-Diagramm {}, eigene Spiele {}, LP-Punkte {}, ganze Spiele geladen {}; Aktualisieren: Seite blieb stehen {}, Spielkarten währenddessen mind. {}, fertig {}; Meta-Seiten gezeichnet {}, Tier-Liste Champions {}, Augment-Karten {}, TFT-Items {}, News-Blöcke {}, Pick-&-Ban-Listen {}; ruhig (eingeschwungen/nach Pause/nach neuen Daten) Live {:?}, Profil {:?}, Tier {:?}; Seitenleiste (Einträge, eingeklappt) normal {:?}, auf Meta-Seite {:?}, eingeklappt {:?}; Übersicht (gezeichnet, vor den Spielern, Items, Spielerzeilen) bei 1520×940 {:?}, 1360×820 {:?}, 980×620 {:?}; Englisch: Spielerzeilen {}, Übersetzung {}; Selbstprüfung Zeilen {}; Update-Karte {}; Zier-Neuzeichnen im Hintergrund/aktiv {:?}; Kurzmeldungen sichtbar {} / nach 6 s {}; Partys: markierte Zeilen {}, Spieler {}, Gruppen {}; Letztes Spiel {}, Form {}, „Kennst du schon“-Zeilen {}; Symbole Seitenleiste {:?}, Werte-Symbole {}; Startseite (Profilkopf, Letztes Spiel, Heute, Spielkarten) {:?}; Build-Stile: {}; {}; Bildzeit ms: {}",
         live.status_bar, live.player_rows, live.rows_with_stats, live.build_card, detail, found.is_some(), board_rows, links,
         prof[0].today_card, prof[0].profile_sections, prof[0].match_cards, prof[1].pool_cards, prof[2].lp_chart, my_games, lp_points, details, kept, if min_cards == usize::MAX { 0 } else { min_cards }, refreshed,
-        meta.iter().filter(|d| d.meta_page).count(), meta[0].tier_rows, meta[1].augment_cards, meta[2].tft_items, meta[3].news_blocks, meta[4].pickban_lists, calm[0], calm[1], calm[2], nav[0], nav[1], nav[2], sizes[0], sizes[1], sizes[2], en_rows, en_ok, check_rows, update_card, decor, toasts, toasts_after, live.party_rows, parties.len(), party_colors.len(), prof[0].last_game_card, prof[0].form_section, known_rows, nav_icons, prof[0].stat_icons, idle, frame_ms.join(", ")
+        meta.iter().filter(|d| d.meta_page).count(), meta[0].tier_rows, meta[1].augment_cards, meta[2].tft_items, meta[3].news_blocks, meta[4].pickban_lists, calm[0], calm[1], calm[2], nav[0], nav[1], nav[2], sizes[0], sizes[1], sizes[2], en_rows, en_ok, check_rows, update_card, decor, toasts, toasts_after, live.party_rows, parties.len(), party_colors.len(), prof[0].last_game_card, prof[0].form_section, known_rows, nav_icons, prof[0].stat_icons, idle, styles_detail, style_cmd_detail, frame_ms.join(", ")
     );
 
     let report = json!({

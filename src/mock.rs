@@ -229,6 +229,9 @@ impl MockClient {
             for (n, it) in items.iter().enumerate() {
                 stats[format!("item{n}")] = json!(it);
             }
+            if queue == 2400 {
+                demo_augments(&mut stats, &format!("aug-{i}-{g}"));
+            }
             games.push(json!({
                 // Partys im Demo-Spiel: demo-1 + demo-2 (Duo) und demo-6/7/8 (Trio) waren in einigen
                 // Spielen gemeinsam im selben Team – dieselbe Spiel-ID wie die des Ersten der Party
@@ -287,6 +290,9 @@ impl MockClient {
                 });
                 for (n, it) in item_pool(champ, &mut rng).iter().enumerate() {
                     st[format!("item{n}")] = json!(it);
+                }
+                if mine["queueId"].as_i64() == Some(2400) {
+                    demo_augments(&mut st, &format!("aug-{game_id}-{slot}"));
                 }
                 let spell2 = [14, 12, 7, 3][(rng.next() % 4) as usize];
                 (j, json!({"championId": champ, "spell1Id": 4, "spell2Id": spell2, "stats": st}))
@@ -359,6 +365,22 @@ fn demo_lane(champ: i64) -> (&'static str, &'static str) {
     }
 }
 
+/// Vier Augmente (Demo), aus echten Mayhem-Augment-Kennungen.
+fn demo_augments(stats: &mut Value, key: &str) {
+    const POOL: [i64; 24] = [3176, 1068, 3081, 1048, 2132, 3086, 1238, 1030, 3170, 3078, 1041, 1077, 3131, 3150, 1007, 1390, 1071, 1373, 1415, 1084, 1353, 1138, 1336, 1133];
+    let mut rng = Rng(seed(key));
+    let mut picked: Vec<i64> = Vec::new();
+    while picked.len() < 4 {
+        let a = POOL[(rng.next() % POOL.len() as u64) as usize];
+        if !picked.contains(&a) {
+            picked.push(a);
+        }
+    }
+    for (n, a) in picked.iter().enumerate() {
+        stats[format!("playerAugment{}", n + 1)] = json!(a);
+    }
+}
+
 fn now_ms() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
 }
@@ -387,11 +409,17 @@ fn item_pool(champ: i64, rng: &mut Rng) -> Vec<i64> {
     let c = ddragon::champion(champ);
     let tag = c.as_ref().and_then(|c| c.tags.first().cloned()).unwrap_or_default();
     let ap = c.as_ref().map_or(true, |c| c.magic >= c.attack);
-    let (boots, mut core): (i64, Vec<i64>) = match (tag.as_str(), ap) {
-        ("Marksman", _) => (3006, vec![3031, 3094, 6672, 3036, 3072, 6333]),
-        ("Support", _) | ("Tank", _) => (3047, vec![3190, 3068, 3075, 3065, 3143, 3107]),
-        (_, true) => (3020, vec![6655, 3089, 4645, 3157, 3135, 3504]),
-        _ => (3047, vec![3071, 3153, 6333, 3072, 3075, 3065]),
+    // etwa jedes dritte Spiel in einem anderen Build-Stil (On-Hit, AP, Tank, Krit)
+    let alt = rng.next() % 10 < 3;
+    let (boots, mut core): (i64, Vec<i64>) = match (tag.as_str(), ap, alt) {
+        ("Marksman", _, false) => (3006, vec![3031, 3094, 6672, 3036, 3072, 6333]),
+        ("Marksman", _, true) => (3006, vec![3153, 6672, 3124, 3091, 3302, 6333]),
+        ("Support", _, false) | ("Tank", _, false) => (3047, vec![3190, 3068, 3075, 3065, 3143, 3107]),
+        ("Support", _, true) | ("Tank", _, true) => (3158, vec![3504, 3107, 3089, 6655, 3157, 3135]),
+        (_, true, false) => (3020, vec![6655, 3089, 4645, 3157, 3135, 3504]),
+        (_, true, true) => (3047, vec![3068, 3075, 3065, 3143, 3742, 6653]),
+        (_, false, false) => (3047, vec![3071, 3153, 6333, 3072, 3075, 3065]),
+        (_, false, true) => (3006, vec![3031, 3036, 3072, 6672, 3094, 6333]),
     };
     // kleine Abweichungen in der Reihenfolge
     for k in 0..core.len() {

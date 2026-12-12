@@ -38,24 +38,32 @@ use glyphs::Icon;
 /// Das LUMA-Fenster ist gerade vorne (dann keine Windows-Meldungen).
 pub static WINDOW_ACTIVE: AtomicBool = AtomicBool::new(false);
 
-// Farben (Blitz-Hülle: Hintergrund #0c0e13, Akzent #ff003d, Text #bbc9e0, gedämpft #7986a3)
-pub const BG: Color32 = Color32::from_rgb(0x0c, 0x0e, 0x13);
-pub const SIDEBAR: Color32 = Color32::from_rgb(0x11, 0x14, 0x1b);
-pub const CARD: Color32 = Color32::from_rgb(0x17, 0x1b, 0x25);
-pub const CARD2: Color32 = Color32::from_rgb(0x20, 0x26, 0x34);
-pub const BORDER: Color32 = Color32::from_rgb(0x34, 0x3f, 0x57);
-pub const TEXT: Color32 = Color32::from_rgb(0xe6, 0xec, 0xf5);
-pub const SUB: Color32 = Color32::from_rgb(0xbb, 0xc9, 0xe0);
-pub const MUTED: Color32 = Color32::from_rgb(0x79, 0x86, 0xa3);
-/// LUMA-Violett (aus dem Programmsymbol, Verlauf #5878ff → #b054f6).
-pub const ACCENT: Color32 = Color32::from_rgb(0x8c, 0x5c, 0xff);
+// Farben (ab 3.2.9 „Glas“: neutrales Graphit wie die dunklen Systemfarben von Apple statt
+// blaustichiger Flächen, ruhigeres Indigo statt Neon-Violett, gedämpfte Signalfarben).
+pub const BG: Color32 = Color32::from_rgb(0x0b, 0x0b, 0x0f);
+pub const SIDEBAR: Color32 = Color32::from_rgb(0x13, 0x13, 0x18);
+pub const CARD: Color32 = Color32::from_rgb(0x1c, 0x1c, 0x21);
+pub const CARD2: Color32 = Color32::from_rgb(0x28, 0x28, 0x2e);
+pub const BORDER: Color32 = Color32::from_rgb(0x3a, 0x3a, 0x42);
+/// Haarlinie (Ränder von Karten und Kacheln) und Fläche beim Überfahren.
+pub const HAIRLINE: Color32 = Color32::from_rgb(0x2e, 0x2e, 0x35);
+pub const HOVER: Color32 = Color32::from_rgb(0x32, 0x32, 0x3a);
+pub const TEXT: Color32 = Color32::from_rgb(0xf5, 0xf5, 0xf7);
+pub const SUB: Color32 = Color32::from_rgb(0xc8, 0xc8, 0xd0);
+pub const MUTED: Color32 = Color32::from_rgb(0x8e, 0x8e, 0x97);
+/// LUMA-Indigo (aus dem Verlauf des Programmsymbols #5878ff → #b054f6, ruhiger).
+pub const ACCENT: Color32 = Color32::from_rgb(0x6e, 0x6a, 0xf0);
 /// Hellere Variante für Links und Text auf dunklem Grund.
-pub const ACCENT_LIGHT: Color32 = Color32::from_rgb(0xb4, 0x96, 0xff);
-pub const TEAL: Color32 = Color32::from_rgb(0x24, 0xe8, 0xcc);
-pub const WIN: Color32 = Color32::from_rgb(0x3d, 0x9b, 0xff);
-pub const LOSS: Color32 = Color32::from_rgb(0xff, 0x4f, 0x63);
-pub const GOOD: Color32 = Color32::from_rgb(0x34, 0xc7, 0x59);
+pub const ACCENT_LIGHT: Color32 = Color32::from_rgb(0xa8, 0xa5, 0xff);
+pub const TEAL: Color32 = Color32::from_rgb(0x40, 0xc8, 0xe0);
+pub const WIN: Color32 = Color32::from_rgb(0x0a, 0x84, 0xff);
+pub const LOSS: Color32 = Color32::from_rgb(0xff, 0x45, 0x3a);
+pub const GOOD: Color32 = Color32::from_rgb(0x30, 0xd1, 0x58);
 pub const GOLD: Color32 = Color32::from_rgb(0xe8, 0xc0, 0x6a);
+/// Glas: Kartenfläche (durchscheinend), Rand und Lichtkante oben (geschätzt, auf Ruhe abgestimmt).
+pub const GLASS_FILL: Color32 = Color32::from_rgba_premultiplied(0x1d, 0x1d, 0x22, 0xb0);
+pub const GLASS_EDGE_ALPHA: u8 = 18;
+pub const GLASS_LIGHT_ALPHA: u8 = 38;
 
 fn rgb(c: [u8; 3]) -> Color32 {
     Color32::from_rgb(c[0], c[1], c[2])
@@ -119,7 +127,12 @@ pub struct DrawStats {
     /// Übersicht (Banner + Build) gezeichnet, ihre Items und Augment-Zeilen.
     pub overview: bool,
     pub overview_items: usize,
+    /// Wählbare Build-Stile (Chips) und ob der Standard-Kern bei anderem Stil mit gezeigt wird.
+    pub style_chips: usize,
+    pub standard_row: bool,
     pub overview_augments: usize,
+    /// Davon nur von ähnlichen Champions bekannt.
+    pub similar_augments: usize,
     /// Die Übersicht kam vor der ersten Spielerzeile.
     pub overview_first: bool,
     /// Sichtbare Kurzmeldungen unten rechts.
@@ -422,7 +435,7 @@ impl App {
         let mut changed = false;
         let st = self.updater.get();
         self.drawn.update_card = true;
-        card_frame().show(ui, |ui| {
+        glass_card(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.label(rt("Updates").size(15.0).strong().color(TEXT));
             ui.label(rt(format!("Installiert: LUMA {}", crate::VERSION)).size(12.5).color(SUB));
@@ -630,7 +643,13 @@ impl App {
             .exact_size(224.0 - c * 160.0)
             .resizable(false)
             .frame(Frame::NONE.fill(SIDEBAR).inner_margin(Margin::symmetric((14.0 - c * 4.0) as i8, 16)))
-            .show(root, |ui| self.sidebar(ui, &s, c));
+            .show(root, |ui| {
+                // Seitenleiste als Glasfläche: ein Hauch Indigo von oben, Haarlinie rechts
+                let r = ui.max_rect().expand2(vec2(14.0, 16.0));
+                soft_blob(ui.painter(), r.left_top() + vec2(40.0, 10.0), 260.0, ACCENT, 16);
+                ui.painter().vline(r.right() - 0.5, r.y_range(), Stroke::new(1.0, Color32::from_white_alpha(10)));
+                self.sidebar(ui, &s, c)
+            });
 
         let mut detail_open = self.selected.is_some() && self.page == Page::Live;
         if self.selected.is_some() {
@@ -851,7 +870,9 @@ impl App {
                 }
             }
             if self.page == Page::TierList && self.meta.tier_sel.is_none() && std::env::var("LUMA_SHOT_SEL").is_ok() {
-                self.meta.tier_sel = s.team.iter().find(|t| t.is_me).map(|t| t.champion);
+                // LUMA_SHOT_SEL=<Champion-Nummer> wählt diesen, sonst den eigenen
+                let pick = std::env::var("LUMA_SHOT_SEL").ok().and_then(|v| v.parse::<i64>().ok()).filter(|c| *c > 0);
+                self.meta.tier_sel = pick.or_else(|| s.team.iter().find(|t| t.is_me).map(|t| t.champion));
             }
         }
         let Some(shot) = self.screenshot.as_mut() else { return };
@@ -1185,7 +1206,7 @@ impl App {
     fn waiting_card(&mut self, ui: &mut Ui) {
         hero(ui, "Warte auf den League-Client …", "Starte League of Legends. Die App verbindet sich von selbst – kein Login, kein API-Key nötig.", MUTED);
         ui.add_space(12.0);
-        card_frame().show(ui, |ui| {
+        glass_card(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.label(rt("Was die App für dich macht").size(15.0).strong().color(TEXT));
             ui.add_space(6.0);
@@ -1490,7 +1511,7 @@ impl App {
     }
 
     fn stats_view(&mut self, ui: &mut Ui, s: &Shared, p: &PlayerStats, narrow: bool) {
-        card_frame().show(ui, |ui| {
+        glass_card(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
                 let key = format!("profile_{}", p.profile_icon);
@@ -1734,7 +1755,7 @@ impl App {
     /// Platzhalter, solange noch kein Champion feststeht.
     fn build_placeholder(&mut self, ui: &mut Ui) {
         self.drawn.build_card = true;
-        card_frame().show(ui, |ui| {
+        glass_card(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.label(rt("Dein Build").size(15.0).strong().color(TEXT));
             ui.label(rt("Sobald dein Champion feststeht, erscheinen hier Runen, Zauber und Items.").color(MUTED));
@@ -1811,7 +1832,7 @@ impl App {
         section_title(ui, "Runen & Items");
         self.game_overview(ui, s);
         ui.add_space(12.0);
-        card_frame().show(ui, |ui| {
+        glass_card(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.label(rt("So entsteht dein Build").size(15.0).strong().color(TEXT));
             ui.add_space(4.0);
@@ -1875,7 +1896,7 @@ impl App {
     fn page_settings(&mut self, ui: &mut Ui) {
         section_title(ui, "Einstellungen");
         let mut changed = false;
-        card_frame().show(ui, |ui| {
+        glass_card(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
                 let (rect, _) = ui.allocate_exact_size(vec2(46.0, 46.0), Sense::hover());
@@ -1893,7 +1914,7 @@ impl App {
             });
         });
         ui.add_space(10.0);
-        card_frame().show(ui, |ui| {
+        glass_card(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.label(rt("Sprache").size(15.0).strong().color(TEXT));
             ui.horizontal(|ui| {
@@ -1911,14 +1932,14 @@ impl App {
         ui.add_space(10.0);
         changed |= self.update_card(ui);
         ui.add_space(10.0);
-        card_frame().show(ui, |ui| {
+        glass_card(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.label(rt("Starten & Beenden").size(15.0).strong().color(TEXT));
             changed |= setting_toggle(ui, "LUMA mit dem League-Client automatisch öffnen und schließen", &mut self.settings.auto_launch);
             ui.label(rt("Öffnet LUMA mit League und schließt es 5 s danach.").size(11.5).color(MUTED));
         });
         ui.add_space(10.0);
-        card_frame().show(ui, |ui| {
+        glass_card(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.label(rt("Spiel annehmen").size(15.0).strong().color(TEXT));
             changed |= setting_toggle(ui, "Spiele automatisch annehmen", &mut self.settings.auto_accept);
@@ -1929,7 +1950,7 @@ impl App {
             ui.label(rt("Lehnst du selbst ab, wird nie automatisch angenommen.").size(11.5).color(MUTED));
         });
         ui.add_space(10.0);
-        card_frame().show(ui, |ui| {
+        glass_card(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.label(rt("Windows-Meldungen").size(15.0).strong().color(TEXT));
             changed |= setting_toggle(ui, "Meldung mit Ton, wenn LUMA im Hintergrund ist", &mut self.settings.notify_desktop);
@@ -1952,7 +1973,7 @@ impl App {
             }
         });
         ui.add_space(10.0);
-        card_frame().show(ui, |ui| {
+        glass_card(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.label(rt("Runen, Zauber & Items").size(15.0).strong().color(TEXT));
             changed |= setting_toggle(ui, "Runenseite automatisch setzen", &mut self.settings.auto_runes);
@@ -1982,7 +2003,7 @@ impl App {
             changed |= setting_toggle(ui, "Aktuelle Runenseite ersetzen, wenn kein Platz frei ist", &mut self.settings.rune_overwrite_current);
         });
         ui.add_space(10.0);
-        card_frame().show(ui, |ui| {
+        glass_card(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.label(rt("Mitspieler").size(15.0).strong().color(TEXT));
             changed |= setting_toggle(ui, "Statistiken aller Mitspieler automatisch laden", &mut self.settings.auto_player_stats);
@@ -1993,7 +2014,7 @@ impl App {
             ui.label(rt("Die Anzahl wirkt ab dem nächsten Start.").size(11.5).color(MUTED));
         });
         ui.add_space(10.0);
-        card_frame().show(ui, |ui| {
+        glass_card(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.label(rt("Verbindung").size(15.0).strong().color(TEXT));
             ui.horizontal(|ui| {
@@ -2020,7 +2041,7 @@ impl App {
         self.self_check_card(ui);
         ui.add_space(12.0);
         section_title(ui, "Protokoll");
-        card_frame().show(ui, |ui| {
+        glass_card(ui, |ui| {
             ui.set_width(ui.available_width());
             if s.log.is_empty() {
                 ui.label(rt("Noch keine Ereignisse.").color(MUTED));
@@ -2051,7 +2072,7 @@ impl App {
     fn self_check_card(&mut self, ui: &mut Ui) {
         let entries = if self.screenshot.is_some() { crate::checks::demo() } else { crate::checks::cached() };
         section_title(ui, "Selbstprüfung");
-        card_frame().show(ui, |ui| {
+        glass_card(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.label(rt("LUMA hält bei deinen Spielen fest, ob diese Dinge mit dem echten League-Client geklappt haben (nur Ergebnis und Anzahlen, keine Namen).").size(12.0).color(MUTED));
             ui.add_space(6.0);
@@ -2162,10 +2183,10 @@ pub fn setup_style(ctx: &egui::Context) {
     v.faint_bg_color = CARD;
     v.widgets.inactive.bg_fill = CARD2;
     v.widgets.inactive.weak_bg_fill = CARD2;
-    v.widgets.hovered.bg_fill = Color32::from_rgb(0x2a, 0x32, 0x45);
-    v.widgets.hovered.weak_bg_fill = Color32::from_rgb(0x2a, 0x32, 0x45);
+    v.widgets.hovered.bg_fill = HOVER;
+    v.widgets.hovered.weak_bg_fill = HOVER;
     v.widgets.active.bg_fill = ACCENT;
-    v.selection.bg_fill = Color32::from_rgb(0x4a, 0x30, 0x90);
+    v.selection.bg_fill = Color32::from_rgb(0x3a, 0x38, 0x8c);
     v.selection.stroke = Stroke::new(1.0, ACCENT);
     v.override_text_color = Some(SUB);
     ctx.set_visuals_of(egui::Theme::Dark, v);
@@ -2174,7 +2195,7 @@ pub fn setup_style(ctx: &egui::Context) {
         s.spacing.button_padding = vec2(12.0, 6.0);
         s.animation_time = 0.18;
         for w in [&mut s.visuals.widgets.inactive, &mut s.visuals.widgets.hovered, &mut s.visuals.widgets.active, &mut s.visuals.widgets.noninteractive, &mut s.visuals.widgets.open] {
-            w.corner_radius = CornerRadius::same(8);
+            w.corner_radius = CornerRadius::same(10);
         }
         s.visuals.widgets.hovered.expansion = 1.5;
         s.visuals.popup_shadow = egui::Shadow { offset: [0, 8], blur: 24, spread: 0, color: Color32::from_black_alpha(140) };
@@ -2190,11 +2211,41 @@ fn logo(ui: &Ui, rect: Rect, tex: &egui::TextureHandle) {
 
 fn card_frame() -> Frame {
     Frame::NONE
-        .fill(CARD)
-        .corner_radius(12)
+        .fill(GLASS_FILL)
+        .corner_radius(16)
         .inner_margin(Margin::same(14))
-        .stroke(Stroke::new(1.0, Color32::from_rgb(0x23, 0x2a, 0x3a)))
-        .shadow(egui::Shadow { offset: [0, 6], blur: 18, spread: 0, color: Color32::from_black_alpha(70) })
+        .stroke(Stroke::new(1.0, Color32::from_white_alpha(GLASS_EDGE_ALPHA)))
+        .shadow(egui::Shadow { offset: [0, 10], blur: 30, spread: 0, color: Color32::from_black_alpha(90) })
+}
+
+/// Glas-Karte: durchscheinende Fläche über dem ruhigen Farbgrund, Haarlinie und eine feine
+/// Lichtkante oben (wie Licht, das auf Glas fällt).
+pub(crate) fn glass_card<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> egui::InnerResponse<R> {
+    let r = Frame::show(card_frame(), ui, add);
+    glass_light(ui.painter(), r.response.rect, 16.0);
+    r
+}
+
+/// Lichtkante oben an einer abgerundeten Fläche: in der Mitte am hellsten, zu den Ecken aus.
+pub(crate) fn glass_light(p: &egui::Painter, rect: Rect, radius: f32) {
+    if rect.width() < radius * 2.0 + 4.0 {
+        return;
+    }
+    let y = rect.top() + 0.75;
+    let (l, r) = (rect.left() + radius * 0.8, rect.right() - radius * 0.8);
+    let mid = (l + r) * 0.5;
+    let mut mesh = egui::Mesh::default();
+    let c = Color32::from_white_alpha(GLASS_LIGHT_ALPHA);
+    for (x, col) in [(l, Color32::TRANSPARENT), (mid, c), (r, Color32::TRANSPARENT)] {
+        mesh.colored_vertex(egui::pos2(x, y - 0.5), col);
+        mesh.colored_vertex(egui::pos2(x, y + 0.5), col);
+    }
+    for i in 0..2u32 {
+        let k = i * 2;
+        mesh.add_triangle(k, k + 1, k + 2);
+        mesh.add_triangle(k + 1, k + 3, k + 2);
+    }
+    p.add(egui::Shape::mesh(mesh));
 }
 
 /// Sanft auslaufende Kurve (kubisch).
@@ -2208,21 +2259,47 @@ fn lerp_color(a: Color32, b: Color32, t: f32) -> Color32 {
     Color32::from_rgba_unmultiplied(m(a.r(), b.r()), m(a.g(), b.g()), m(a.b(), b.b()), m(a.a(), b.a()))
 }
 
-/// Ruhiger violetter Schein oben im Hauptbereich (fest, kostet keine Bilder).
+/// Ruhiger Farbgrund hinter dem Glas: drei große, weich auslaufende Farbflächen (Indigo oben
+/// links, Türkis rechts, Blau unten), fest stehend und ohne Bildkosten. Durch die
+/// durchscheinenden Karten wirkt er wie gedämpftes Licht hinter Milchglas.
 fn top_glow(ui: &Ui) {
     let r = ui.max_rect().expand2(vec2(22.0, 16.0));
-    let h = 220.0_f32.min(r.height());
-    let band = Rect::from_min_size(r.min, vec2(r.width(), h));
+    let (w, h) = (r.width(), r.height());
+    let p = ui.painter();
+    for (cx, cy, rad, col, a) in [
+        (0.18, 0.02, 0.62, ACCENT, 34u8),
+        (0.92, 0.38, 0.42, TEAL, 12),
+        (0.48, 1.05, 0.55, WIN, 11),
+    ] {
+        soft_blob(p, egui::pos2(r.left() + w * cx, r.top() + h * cy), w.max(h) * rad, col, a);
+    }
+}
+
+/// Weiche runde Farbfläche: Mitte `a`, nach außen auslaufend (Fächer aus Dreiecken, 3 Ringe).
+fn soft_blob(p: &egui::Painter, c: egui::Pos2, radius: f32, col: Color32, a: u8) {
+    const SEG: u32 = 40;
+    let rings = [(0.0_f32, 1.0_f32), (0.35, 0.72), (0.7, 0.28), (1.0, 0.0)];
     let mut mesh = egui::Mesh::default();
-    let top_l = alpha(ACCENT, 26);
-    let top_r = alpha(ACCENT, 8);
-    mesh.colored_vertex(band.left_top(), top_l);
-    mesh.colored_vertex(band.right_top(), top_r);
-    mesh.colored_vertex(band.right_bottom(), alpha(ACCENT, 0));
-    mesh.colored_vertex(band.left_bottom(), alpha(ACCENT, 0));
-    mesh.add_triangle(0, 1, 2);
-    mesh.add_triangle(0, 2, 3);
-    ui.painter().add(egui::Shape::mesh(mesh));
+    mesh.colored_vertex(c, alpha(col, a));
+    for (k, &(f, s)) in rings.iter().enumerate().skip(1) {
+        let _ = k;
+        for i in 0..SEG {
+            let ang = i as f32 / SEG as f32 * std::f32::consts::TAU;
+            mesh.colored_vertex(c + vec2(ang.cos(), ang.sin()) * radius * f, alpha(col, (a as f32 * s) as u8));
+        }
+    }
+    for i in 0..SEG {
+        mesh.add_triangle(0, 1 + i, 1 + (i + 1) % SEG);
+    }
+    for ring in 0..2u32 {
+        let o = 1 + ring * SEG;
+        for i in 0..SEG {
+            let j = (i + 1) % SEG;
+            mesh.add_triangle(o + i, o + j, o + SEG + i);
+            mesh.add_triangle(o + j, o + SEG + j, o + SEG + i);
+        }
+    }
+    p.add(egui::Shape::mesh(mesh));
 }
 
 /// Bildrate für Daueranimationen (Puls, drehendes Zeichen).

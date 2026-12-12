@@ -176,7 +176,7 @@ impl App {
             ui.add_space(10.0);
         }
         if list.rows.is_empty() {
-            card_frame().show(ui, |ui| {
+            glass_card(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.label(rt("Noch zu wenige Spiele in diesem Modus.").size(15.0).color(TEXT));
                 ui.label(rt("Die Liste füllt sich mit jedem Spiel – auch mit den Spielen deiner Mitspieler und gesuchter Spieler.").size(12.5).color(MUTED));
@@ -221,11 +221,15 @@ impl App {
         let r = resp.response.rect.expand2(vec2(0.0, 10.0));
         let block = Rect::from_min_size(r.min, vec2(62.0, r.height()));
         let badge = Rect::from_center_size(pos2(block.center().x, r.top() + 34.0), vec2(36.0, 36.0));
+        // Glas-Reihe: neutrale, durchscheinende Fläche mit Haarlinie; die Stufenfarbe nur als
+        // schmale Kante links und im Abzeichen (statt farbig getönter Bänder)
         let shapes = vec![
-            egui::Shape::rect_filled(r, CornerRadius::same(12), alpha(col, 16)),
-            egui::Shape::rect_filled(block, CornerRadius { nw: 12, sw: 12, ne: 0, se: 0 }, alpha(col, 70)),
+            egui::Shape::rect_filled(r, CornerRadius::same(14), GLASS_FILL),
+            egui::Shape::rect_stroke(r, CornerRadius::same(14), Stroke::new(1.0, Color32::from_white_alpha(GLASS_EDGE_ALPHA)), egui::StrokeKind::Inside),
+            egui::Shape::rect_filled(Rect::from_min_size(block.min + vec2(0.0, 14.0), vec2(3.0, (block.height() - 28.0).max(4.0))), CornerRadius::same(2), alpha(col, 200)),
         ];
         ui.painter().set(bg, egui::Shape::Vec(shapes));
+        glass_light(ui.painter(), r, 14.0);
         tier_badge(ui.painter(), badge, tier);
         ui.add_space(6.0);
     }
@@ -259,14 +263,16 @@ impl App {
     }
 
     fn tier_detail(&mut self, ui: &mut Ui, s: &Shared, group: &str, champ: i64, row: Option<meta::TierRow>) {
-        let plan = s.db.lock().unwrap().recommend(champ, group);
+        // Build im gemerkten Stil des Champions (wählbar wie im Spiel; gilt dann auch dort)
+        let want = self.settings.build_styles.get(&champ.to_string()).and_then(|k| builds::BuildStyle::from_key(k));
+        let plan = s.db.lock().unwrap().recommend_style(champ, group, want);
         let augs = if group == "KIWI" { Some(self.aug_data(&s.db, champ)) } else { None };
         let t = self.appear(ui, ("tierdetail", champ), 0.0, 0.3);
         let mut close = false;
         let mut to_aug = false;
         ui.scope(|ui| {
             ui.multiply_opacity(t);
-            card_frame().show(ui, |ui| {
+            glass_card(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.horizontal(|ui| {
                     let ir = self.champ_icon(ui, champ, 60.0);
@@ -280,6 +286,14 @@ impl App {
                             ui.label(rt(format!("Stufe {} · {:.1} % Siegquote · {} Spiele", meta::TIERS[r.tier], r.winrate(), r.games)).size(12.5).color(wr_col(r.winrate())));
                         }
                         ui.label(rt(format!("Items: {}", plan.source)).size(11.5).color(MUTED));
+                        if let Some(st) = plan.standard.filter(|_| plan.styles.len() < 2) {
+                            let others: Vec<String> = plan.styles.iter().filter(|o| o.style != st).map(|o| tr(o.style.label())).collect();
+                            let mut t = tr(format!("Build-Stil: {}", tr(st.label())));
+                            if !others.is_empty() {
+                                t += &format!(" · {} {}", tr("auch möglich:"), others.join(", "));
+                            }
+                            ui.label(rt(t).size(11.5).color(SUB));
+                        }
                     });
                     ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
                         if ui.add(egui::Button::new(rt("✕").size(14.0).color(SUB)).fill(CARD2)).on_hover_text(tr("Schließen")).clicked() {
@@ -291,6 +305,10 @@ impl App {
                     });
                 });
                 ui.add_space(8.0);
+                if plan.styles.len() >= 2 {
+                    self.style_chips(ui, champ, &plan);
+                    ui.add_space(6.0);
+                }
                 ui.horizontal_wrapped(|ui| {
                     if !plan.core.is_empty() {
                         ui.label(rt("Kern").size(12.0).color(MUTED));
@@ -357,6 +375,7 @@ impl App {
     }
 
     /// Kleines Augment mit Name (für Live-Build und Tier-Liste).
+    /// (Zahlen-Text: siehe `augment_games_text`.)
     pub(super) fn augment_chip(&mut self, ui: &mut Ui, p: &meta::AugmentPick) {
         let rar = gamedata::augment(p.id).map(|a| a.rarity).unwrap_or(3);
         let col = RARITY.get(rar as usize).map(|r| r.1).unwrap_or(SUB);
@@ -372,17 +391,22 @@ impl App {
                 ui.allocate_ui_with_layout(vec2(name_w, 28.0), Layout::top_down(Align::Min), |ui| {
                     ui.spacing_mut().item_spacing.y = 0.0;
                     ui.add(egui::Label::new(rt(gamedata::augment_name(p.id)).size(12.0).color(TEXT)).truncate());
-                    ui.label(rt(format!("{:.0} % · {} Sp.", p.winrate(), p.games)).size(10.5).color(wr_col(p.winrate())));
+                    ui.add(egui::Label::new(rt(augment_games_text(p)).size(10.5).color(if p.from_similar() { TEAL } else { wr_col(p.winrate()) })).truncate());
                 });
             });
         })
         .response
-        .on_hover_text(gamedata::augment_name(p.id));
+        .on_hover_text(augment_tooltip(p));
     }
 
     pub(super) fn page_augments(&mut self, ui: &mut Ui, s: &Shared) {
+        let harvested = (s.counters.harvested_games, s.counters.harvested_samples);
         self.drawn.meta_page = true;
         page_header(ui, "Augmente", "ARAM: Mayhem – welche Augmente zu deinem Champion passen");
+        if harvested.0 > 0 {
+            ui.label(rt(tr(format!("+{} ganze Mayhem-Spiele ausgewertet ({} Spieler-Builds mit Augmenten dazu)", harvested.0, harvested.1))).size(11.5).color(TEAL));
+            ui.add_space(4.0);
+        }
         let champs = {
             let db = s.db.lock().unwrap();
             let key = db_key(&db);
@@ -492,7 +516,11 @@ impl App {
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 1.0;
                         ui.add(egui::Label::new(rt(gamedata::augment_name(p.id)).size(13.5).strong().color(TEXT)).truncate());
-                        ui.label(rt(format!("{} {} · {:.0} % Siege", p.games, if p.games == 1 { "Spiel" } else { "Spiele" }, p.winrate())).size(11.5).color(wr_col(p.winrate())));
+                        if p.from_similar() {
+                            ui.label(rt(format!("{} {} {}", tr("ähnliche Champions:"), p.similar_games, tr(&format!("Sp. · {:.0} % Siege", p.similar_winrate())))).size(11.5).color(TEAL));
+                        } else {
+                            ui.label(rt(format!("{} {} · {:.0} % Siege", p.games, if p.games == 1 { "Spiel" } else { "Spiele" }, p.winrate())).size(11.5).color(wr_col(p.winrate())));
+                        }
                     });
                     ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
                         let score = p.score.round() as i64;
@@ -509,7 +537,7 @@ impl App {
                 ui.painter().rect_filled(Rect::from_min_size(track.min, vec2(track.width() * f, 4.0)), CornerRadius::same(2), alpha(color, 200));
             })
             .response
-            .on_hover_text(tr("Zahl rechts: geglättete Siegquote in Prozent (wenige Spiele zählen weniger)"));
+            .on_hover_text(format!("{}\n\n{}", augment_tooltip(p), tr("Zahl rechts: geglättete Siegquote in Prozent (wenige Spiele zählen weniger)")));
         });
         ui.add_space(6.0);
     }
@@ -581,7 +609,7 @@ impl App {
         ui.label(rt("Zeile × Spalte = kombiniertes Item. Maus darauf zeigt, was es kann.").size(12.0).color(MUTED));
         ui.add_space(6.0);
         let cell = 40.0;
-        card_frame().show(ui, |ui| {
+        glass_card(ui, |ui| {
             ui.spacing_mut().item_spacing = vec2(5.0, 5.0);
             ui.horizontal(|ui| {
                 ui.allocate_exact_size(vec2(cell, cell), Sense::hover());
@@ -616,7 +644,7 @@ impl App {
     }
 
     fn tft_card(&mut self, ui: &mut Ui, it: &gamedata::TftItem, data: &gamedata::TftData) {
-        Frame::NONE.fill(CARD).corner_radius(10).inner_margin(Margin::same(10)).stroke(Stroke::new(1.0, Color32::from_rgb(0x23, 0x2a, 0x3a))).show(ui, |ui| {
+        Frame::NONE.fill(CARD).corner_radius(10).inner_margin(Margin::same(10)).stroke(Stroke::new(1.0, HAIRLINE)).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
                 self.tft_icon(ui, it, 40.0);
@@ -725,7 +753,7 @@ impl App {
                         .fill(if sel { lerp_color(CARD, ACCENT, 0.16) } else { CARD })
                         .corner_radius(10)
                         .inner_margin(Margin::same(10))
-                        .stroke(Stroke::new(1.0, if sel { alpha(ACCENT_LIGHT, 140) } else { Color32::from_rgb(0x23, 0x2a, 0x3a) }))
+                        .stroke(Stroke::new(1.0, if sel { alpha(ACCENT_LIGHT, 140) } else { HAIRLINE }))
                         .show(ui, |ui| {
                             ui.set_width(ui.available_width());
                             ui.label(rt(date_de(&n.date)).size(11.0).color(if i == 0 { ACCENT_LIGHT } else { MUTED }));
@@ -767,7 +795,7 @@ impl App {
         let Some(url) = url else { return };
         let item = items.iter().find(|n| n.url == url);
         let art = self.meta.news.lock().unwrap().articles.get(url).cloned();
-        card_frame().show(ui, |ui| {
+        glass_card(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
                 if let Some(n) = item {
@@ -850,7 +878,7 @@ impl App {
         self.drawn.meta_page = true;
         page_header(ui, "Pick & Ban", "LUMA bannt und wählt für dich, sobald du in der Championauswahl dran bist");
         let mut changed = false;
-        card_frame().show(ui, |ui| {
+        glass_card(ui, |ui| {
             ui.set_width(ui.available_width());
             changed |= setting_toggle(ui, "Automatisch bannen", &mut self.settings.auto_ban);
             ui.label(rt("Erster freie Champion der Liste. Nie, was ein Mitspieler vorgemerkt hat.").size(11.5).color(MUTED));
@@ -864,7 +892,7 @@ impl App {
             self.meta.ban_search = q;
         });
         ui.add_space(12.0);
-        card_frame().show(ui, |ui| {
+        glass_card(ui, |ui| {
             ui.set_width(ui.available_width());
             changed |= setting_toggle(ui, "Automatisch wählen", &mut self.settings.auto_pick);
             changed |= setting_toggle(ui, "Champion auch festlegen", &mut self.settings.pick_lock);
@@ -985,4 +1013,28 @@ fn date_de(iso: &str) -> String {
     } else {
         iso.to_string()
     }
+}
+
+/// Kurzer Zahlen-Text eines Augments: „3 Sp. · 67 %“ oder „≈ 12 Sp. · 58 %“ (≈ = Zahlen
+/// ähnlicher Champions; der Hinweis beim Überfahren sagt es ausführlich).
+pub(super) fn augment_games_text(p: &meta::AugmentPick) -> String {
+    if p.from_similar() {
+        format!("≈ {} Sp. · {:.0} %", p.similar_games, p.similar_winrate())
+    } else {
+        format!("{} Sp. · {:.0} %", p.games, p.winrate())
+    }
+}
+
+/// Hinweis beim Überfahren: Zahlen auf dem Champion und auf ähnlichen Champions.
+pub(super) fn augment_tooltip(p: &meta::AugmentPick) -> String {
+    let mut t = gamedata::augment_name(p.id);
+    if p.games > 0 {
+        t += &format!("\n{}", tr(format!("Auf diesem Champion: {} Spiele · {:.0} % Siege", p.games, p.winrate())));
+    } else {
+        t += &format!("\n{}", tr("Auf diesem Champion noch nicht gesehen"));
+    }
+    if p.similar_games > 0 {
+        t += &format!("\n{}", tr(format!("Ähnliche Champions: {} Spiele · {:.0} % Siege", p.similar_games, p.similar_winrate())));
+    }
+    t
 }

@@ -113,7 +113,7 @@ impl App {
         }
         // Akzentkante links
         p.rect_filled(Rect::from_min_size(rect.min, vec2(4.0, h)), CornerRadius { nw: 14, sw: 14, ne: 0, se: 0 }, alpha(ACCENT, (255.0 * t) as u8));
-        p.rect_stroke(rect, rad, Stroke::new(1.0, Color32::from_rgb(0x23, 0x2a, 0x3a)), egui::StrokeKind::Inside);
+        p.rect_stroke(rect, rad, Stroke::new(1.0, HAIRLINE), egui::StrokeKind::Inside);
 
         let inner = rect.shrink2(vec2(18.0, 14.0)).translate(vec2(0.0, (1.0 - t) * 6.0));
         let mut c = ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(Layout::left_to_right(Align::Center)));
@@ -160,7 +160,7 @@ impl App {
         let t = self.appear(ui, ("ov_build", b.champion), 0.04, 0.18);
         ui.scope(|ui| {
             ui.multiply_opacity(t);
-            card_frame().show(ui, |ui| {
+            glass_card(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.add(egui::Label::new(rt(format!("Empfohlener Build · {}", ddragon::champion_name(b.champion))).size(15.5).strong().color(TEXT)).truncate());
                 ui.add_space(8.0);
@@ -168,23 +168,44 @@ impl App {
                     ui.add(egui::Label::new(rt(format!("Noch keine Item-Daten für {} – das Spiel zeigt seine eigene Empfehlung.", ddragon::champion_name(b.champion))).size(12.5).color(MUTED)).wrap());
                     return;
                 };
-                if !plan.core.is_empty() {
-                    small_caps(ui, "KERN · IN DIESER REIHENFOLGE");
-                    self.core_items(ui, &plan.core);
-                }
-                if !plan.situational.is_empty() {
+                if plan.styles.len() >= 2 {
+                    self.style_chips(ui, b.champion, plan);
                     ui.add_space(10.0);
-                    small_caps(ui, "DANACH / SITUATIV");
-                    self.item_grid(ui, &plan.situational);
                 }
-                if let Some(boots) = &plan.boots {
+                // Items blenden neu ein, wenn du einen Stil wählst (nicht, wenn nur neue Daten kommen)
+                let key = self.settings.build_styles.get(&b.champion.to_string()).cloned().unwrap_or_default();
+                let ti = self.appear(ui, ("ov_items", b.champion, key), 0.0, 0.28);
+                ui.scope(|ui| {
+                    ui.multiply_opacity(ti);
+                    let shift = egui::emath::TSTransform::from_translation(vec2((1.0 - ti) * 18.0, 0.0));
+                    ui.with_visual_transform(shift, |ui| {
+                        if !plan.core.is_empty() {
+                            small_caps(ui, "KERN · IN DIESER REIHENFOLGE");
+                            self.core_items(ui, &plan.core);
+                        }
+                        if !plan.situational.is_empty() {
+                            ui.add_space(10.0);
+                            small_caps(ui, "DANACH / SITUATIV");
+                            self.item_grid(ui, &plan.situational);
+                        }
+                        if let Some(boots) = &plan.boots {
+                            ui.add_space(10.0);
+                            small_caps(ui, "STIEFEL");
+                            self.item_grid(ui, std::slice::from_ref(boots));
+                        }
+                    });
+                });
+                // Anderer Stil gewählt: der Standard bleibt zum Vergleich sichtbar
+                if plan.custom_style() && !plan.standard_core.is_empty() {
                     ui.add_space(10.0);
-                    small_caps(ui, "STIEFEL");
-                    self.item_grid(ui, std::slice::from_ref(boots));
+                    self.standard_row(ui, b.champion, plan);
                 }
                 ui.add_space(8.0);
                 let champ = ddragon::champion_name(b.champion);
-                let mut foot = format!("{} Spiele auf {champ}", plan.games);
+                let mut foot = match plan.style {
+                    Some(st) if plan.custom_style() => tr(format!("{:.0} Spiele mit {}-Build auf {champ}", plan.style_games, tr(st.label()))),
+                    _ => format!("{} Spiele auf {champ}", plan.games),
+                };
                 if plan.similar {
                     foot += &tr(" + ähnliche Champions");
                 }
@@ -192,6 +213,99 @@ impl App {
             });
         });
         self.drawn.overview_items = b.items.as_ref().map_or(0, |p| p.core.len() + p.situational.len() + p.boots.iter().count());
+    }
+
+    /// Build-Stile als Chips: der Standard (häufigster Stil) zuerst und markiert, dann die
+    /// anderen, die auf dem Champion oft genug gespielt werden. Der gewählte leuchtet auf;
+    /// ein Klick wählt ihn (der Standard setzt die Wahl zurück).
+    pub(super) fn style_chips(&mut self, ui: &mut Ui, champ: i64, plan: &crate::builds::ItemPlan) {
+        small_caps(ui, "BUILD-STIL");
+        let mut pick: Option<Option<String>> = None;
+        // eine Einblendung für die ganze Reihe, gestaffelt je Chip (ein neu dazukommender Stil
+        // blendet nicht erneut ein)
+        let t0 = self.appear(ui, ("stylechips", champ), 0.06, 0.35);
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+            for (i, o) in plan.styles.iter().enumerate() {
+                self.drawn.style_chips += 1;
+                let standard = plan.standard == Some(o.style);
+                let sel = plan.style == Some(o.style);
+                let lag = 0.18 * i as f32;
+                let t = (t0 * (1.0 + lag) - lag).clamp(0.0, 1.0);
+                let label = tr(o.style.label());
+                let sub = if standard { format!("{} · {:.0} %", tr("Standard"), o.winrate()) } else { format!("{:.0} %", o.winrate()) };
+                let g1 = ui.painter().layout_no_wrap(label.clone(), FontId::proportional(13.0), TEXT);
+                let g2 = ui.painter().layout_no_wrap(sub.clone(), FontId::proportional(10.5), MUTED);
+                let size = vec2(g1.size().x + g2.size().x + 30.0, 28.0);
+                let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
+                let s = ui.ctx().animate_bool_with_time(egui::Id::new(("stylesel", champ, o.style.key())), sel, 0.18);
+                let h = ui.ctx().animate_bool_with_time(egui::Id::new(("stylehov", champ, o.style.key())), resp.hovered(), 0.12);
+                let r = rect.translate(vec2(0.0, -h * 1.5 + (1.0 - t) * 6.0));
+                let p = ui.painter().clone().with_clip_rect(ui.clip_rect());
+                let op = |c: Color32| c.gamma_multiply(t);
+                p.rect_filled(r, CornerRadius::same(14), op(lerp_color(lerp_color(CARD2, HOVER, h), lerp_color(CARD2, ACCENT, 0.32), s)));
+                p.rect_stroke(r, CornerRadius::same(14), Stroke::new(1.0 + s * 0.4, op(alpha(if sel { ACCENT_LIGHT } else { SUB }, (40.0 + s * 170.0 + h * 50.0) as u8))), egui::StrokeKind::Inside);
+                // Punkt links: gefüllt = gewählt, Ring = Standard
+                let dot = egui::pos2(r.left() + 12.0, r.center().y);
+                p.circle_stroke(dot, 3.6, Stroke::new(1.2, op(if standard { GOLD } else { MUTED })));
+                if s > 0.01 {
+                    p.circle_filled(dot, 2.4 * s, op(ACCENT_LIGHT));
+                }
+                p.text(egui::pos2(r.left() + 21.0, r.center().y), Align2::LEFT_CENTER, &label, FontId::proportional(13.0), op(lerp_color(SUB, TEXT, s.max(h))));
+                p.text(egui::pos2(r.left() + 25.0 + g1.size().x, r.center().y + 0.5), Align2::LEFT_CENTER, &sub, FontId::proportional(10.5), op(if standard { GOLD } else { wr_color(o.winrate() as f32) }));
+                let tip = format!("{}\n{}\n{}", tr(format!("{}-Build", label)), tr(o.style.hint()), tr(format!("{:.0} Spiele · {:.0} % Siege", o.games, o.winrate())));
+                let tip = if standard { format!("{tip}\n{}", tr("Standard: der häufigste Build auf diesem Champion")) } else { tip };
+                if resp.on_hover_text(tip).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() && !sel {
+                    pick = Some(if standard { None } else { Some(o.style.key().to_string()) });
+                }
+            }
+        });
+        if let Some(choice) = pick {
+            self.choose_style(champ, choice);
+        }
+    }
+
+    /// Stil merken (je Champion) und dem Hintergrund-Teil sagen, damit er die Items neu setzt.
+    fn choose_style(&mut self, champ: i64, style: Option<String>) {
+        match &style {
+            Some(k) => {
+                self.settings.build_styles.insert(champ.to_string(), k.clone());
+            }
+            None => {
+                self.settings.build_styles.remove(&champ.to_string());
+            }
+        }
+        // im Prüfbild und in der Demo nichts dauerhaft speichern
+        if self.screenshot.is_none() && !self.settings.demo {
+            self.settings.save();
+        }
+        self.send(Cmd::BuildStyle { champ, style });
+    }
+
+    /// Kleine Zeile mit dem Standard-Kern, wenn ein anderer Stil gewählt ist; Klick wechselt zurück.
+    fn standard_row(&mut self, ui: &mut Ui, champ: i64, plan: &crate::builds::ItemPlan) {
+        self.drawn.standard_row = true;
+        let label = plan.standard.map_or(String::new(), |s| tr(s.label()));
+        let mut back = false;
+        Frame::NONE.fill(CARD2).corner_radius(8).inner_margin(Margin::symmetric(8, 6)).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                ui.label(rt(format!("{} ({label})", tr("Standard"))).size(11.5).strong().color(GOLD));
+                for id in &plan.standard_core {
+                    let r = self.item_icon(ui, *id, 24.0);
+                    r.on_hover_text(ddragon::item_name(*id));
+                }
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if ui.add(egui::Button::new(rt("Zurück zum Standard").size(11.5).color(ACCENT_LIGHT)).fill(CARD)).clicked() {
+                        back = true;
+                    }
+                });
+            });
+        });
+        if back {
+            self.choose_style(champ, None);
+        }
     }
 
     /// Kern-Items: Bild mit Nummer, Pfeil dazwischen, Name darunter (bis zu zwei Zeilen).
@@ -253,7 +367,7 @@ impl App {
         let t = self.appear(ui, ("ov_runes", b.champion), 0.0, 0.18);
         ui.scope(|ui| {
             ui.multiply_opacity(t);
-            card_frame().show(ui, |ui| {
+            glass_card(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.label(rt("Runen & Zauber").size(15.5).strong().color(TEXT));
                 ui.add_space(6.0);
@@ -321,7 +435,7 @@ impl App {
         let mut open = false;
         ui.scope(|ui| {
             ui.multiply_opacity(t);
-            card_frame().show(ui, |ui| {
+            glass_card(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.add(egui::Label::new(rt(format!("Beste Augmente für {} · ARAM: Mayhem", ddragon::champion_name(champ))).size(15.5).strong().color(TEXT)).truncate());
                 if data.0.is_empty() {
@@ -379,13 +493,14 @@ impl App {
         }
         let gap = 6.0;
         let w = (ui.available_width() - gap * (per_row as f32 - 1.0)) / per_row as f32;
-        for chunk in list.chunks(per_row) {
+        for (ci, chunk) in list.chunks(per_row).enumerate() {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = gap;
-                for p in chunk {
+                for (j, p) in chunk.iter().enumerate() {
+                    let k = rarity * 4 + ci * per_row + j;
                     ui.allocate_ui_with_layout(vec2(w, 40.0), Layout::top_down(Align::Min), |ui| {
                         ui.set_width(w);
-                        self.augment_row(ui, p, color);
+                        self.augment_row(ui, p, color, k);
                     });
                 }
             });
@@ -394,30 +509,42 @@ impl App {
     }
 
     /// Eine Augment-Zeile: Bild, Name (abgekürzt mit …), Spiele/Siegquote, Wertung rechts.
-    fn augment_row(&mut self, ui: &mut Ui, p: &meta::AugmentPick, color: Color32) {
+    /// Gleitet gestaffelt herein, die Wertung zählt hoch; beim Überfahren hebt sie sich ab.
+    fn augment_row(&mut self, ui: &mut Ui, p: &meta::AugmentPick, color: Color32, k: usize) {
         self.drawn.overview_augments += 1;
-        Frame::NONE.fill(CARD2).corner_radius(8).inner_margin(Margin::symmetric(8, 5)).show(ui, |ui| {
+        if p.from_similar() {
+            self.drawn.similar_augments += 1;
+        }
+        let t = self.appear(ui, ("augrow", k), k as f64 * 0.035, 0.3);
+        let shown = self.count(ui, ("augscore", k), p.score as f32);
+        let hover_id = ui.id().with(("augrow_h", p.id));
+        let h = ui.ctx().animate_bool_with_time(hover_id, ui.ctx().data(|d| d.get_temp::<bool>(hover_id).unwrap_or(false)), 0.12);
+        let fill = lerp_color(CARD2, HOVER, h);
+        ui.multiply_opacity(t);
+        // herein gleiten (von links), beim Überfahren leicht anheben
+        let shift = egui::emath::TSTransform::from_translation(vec2(-(1.0 - t) * 14.0, -h * 1.5));
+        let resp = ui.with_visual_transform(shift, |ui| Frame::NONE.fill(fill).corner_radius(8).inner_margin(Margin::symmetric(8, 5)).stroke(Stroke::new(1.0, alpha(color, (h * 90.0) as u8))).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 7.0;
                 let r = self.augment_icon(ui, p.id, 28.0);
                 ui.painter().rect_stroke(r.rect, CornerRadius::same(5), Stroke::new(1.2, alpha(color, 200)), egui::StrokeKind::Outside);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let score = p.score.round() as i64;
+                    let score = shown.round() as i64;
                     let (br, _) = ui.allocate_exact_size(vec2(32.0, 22.0), Sense::hover());
                     ui.painter().rect_filled(br, CornerRadius::same(6), alpha(wr_color(p.score as f32), 45));
                     ui.painter().text(br.center(), Align2::CENTER_CENTER, score.to_string(), FontId::proportional(12.0), wr_color(p.score as f32));
                     ui.with_layout(Layout::top_down(Align::Min), |ui| {
                         ui.spacing_mut().item_spacing.y = 0.0;
                         fit_label(ui, &crate::gamedata::augment_name(p.id), 12.5, TEXT);
-                        ui.label(rt(format!("{} Sp. · {:.0} %", p.games, p.winrate())).size(10.5).color(MUTED));
+                        ui.add(egui::Label::new(rt(pages::augment_games_text(p)).size(10.5).color(if p.from_similar() { TEAL } else { MUTED })).truncate());
                     });
                 });
             });
-        })
-        .response
-        .on_hover_text(tr(format!("{}
-{} Spiele · {:.0}% Siegquote", crate::gamedata::augment_name(p.id), p.games, p.winrate())));
+        }).response).inner;
+        let hovered = resp.hovered();
+        ui.ctx().data_mut(|d| d.insert_temp(hover_id, hovered));
+        resp.on_hover_text(pages::augment_tooltip(p));
     }
 }
 

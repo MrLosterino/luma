@@ -457,6 +457,8 @@ pub struct BoardPlayer {
     pub damage: i64,
     pub items: Vec<i64>,
     pub spells: (i64, i64),
+    /// Augmente (ARAM: Mayhem, Arena).
+    pub augments: Vec<i64>,
 }
 
 impl BoardPlayer {
@@ -543,6 +545,7 @@ pub fn fetch_game(api: &dyn ClientApi, game_id: i64) -> Option<GameDetail> {
             damage: i("totalDamageDealtToChampions"),
             items: (0..7).map(|n| i(&format!("item{n}"))).filter(|x| *x > 0).collect(),
             spells: (p["spell1Id"].as_i64().unwrap_or(0), p["spell2Id"].as_i64().unwrap_or(0)),
+            augments: augments_of(s),
         };
         let win = s.get("win").and_then(|x| x.as_bool());
         let idx = match teams.iter().position(|t| t.team_id == team_id) {

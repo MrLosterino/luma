@@ -533,7 +533,7 @@ impl App {
         ui.scope(|ui| {
             ui.multiply_opacity(t);
             ui.add_space((1.0 - t) * 16.0);
-            card_frame().show(ui, |ui| {
+            glass_card(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.horizontal(|ui| {
                     ui.label(rt(title).size(14.5).strong().color(TEXT));
@@ -1218,7 +1218,7 @@ impl App {
                 pa.multiply_opacity(t);
                 let rect = rect.translate(vec2(0.0, (1.0 - t) * 10.0 - hv * 2.0));
                 pa.rect_filled(rect, CornerRadius::same(10), lerp_color(CARD, lerp_color(CARD, ACCENT, 0.18), sa.max(hv * 0.5)));
-                pa.rect_stroke(rect, CornerRadius::same(10), Stroke::new(1.0, lerp_color(Color32::from_rgb(0x23, 0x2a, 0x3a), ACCENT, sa)), egui::StrokeKind::Inside);
+                pa.rect_stroke(rect, CornerRadius::same(10), Stroke::new(1.0, lerp_color(HAIRLINE, ACCENT, sa)), egui::StrokeKind::Inside);
                 let wr = w as f32 * 100.0 / n.max(1) as f32;
                 pa.text(rect.left_top() + vec2(12.0, 12.0), Align2::LEFT_TOP, tr(&(name)), FontId::proportional(13.5), TEXT);
                 pa.text(rect.left_bottom() + vec2(12.0, -12.0), Align2::LEFT_BOTTOM, tr(&(format!("{n} Spiele · {w}S {}N", n - w))), FontId::proportional(11.0), MUTED);
@@ -1279,7 +1279,7 @@ impl App {
                 }
                 let wr = a.w as f32 * 100.0 / a.n.max(1) as f32;
                 pa.rect_filled(rect, CornerRadius::same(12), CARD);
-                pa.rect_stroke(rect, CornerRadius::same(12), Stroke::new(1.0, lerp_color(Color32::from_rgb(0x23, 0x2a, 0x3a), wr_color(wr), hv * 0.7)), egui::StrokeKind::Inside);
+                pa.rect_stroke(rect, CornerRadius::same(12), Stroke::new(1.0, lerp_color(HAIRLINE, wr_color(wr), hv * 0.7)), egui::StrokeKind::Inside);
                 let mut ch = ui.new_child(egui::UiBuilder::new().max_rect(rect.shrink(10.0)).layout(Layout::top_down(Align::Center)));
                 ch.multiply_opacity(t);
                 ch.spacing_mut().item_spacing.y = 2.0;
@@ -1436,7 +1436,7 @@ impl App {
         let shown: Vec<GameRow> = td.games.iter().rev().take(12).map(|g| (*g).clone()).collect();
         ui.scope(|ui| {
             ui.multiply_opacity(t);
-            card_frame().show(ui, |ui| {
+            glass_card(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.horizontal(|ui| {
                     ui.allocate_ui_with_layout(vec2(150.0, 58.0), Layout::top_down(Align::Min), |ui| {

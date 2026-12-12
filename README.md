@@ -1,6 +1,6 @@
 This build contains the original game's own files, for the private use of the person who owns the game, on their own computer. It must not be shared or published.
 
-# LUMA 3.2.8 – League Utility & Match Assistant
+# LUMA 3.2.9 – League Utility & Match Assistant
 
 Your own helper for League of Legends:
 
@@ -24,6 +24,9 @@ Your own helper for League of Legends:
 - **Larger text**: all text is 12 % larger than before, with the same arrangement. Texts that are too long for their place are written a little smaller first and only then shortened with "…"; a player's level always stays visible and a long name drops its #tag first.
 - **Who plays together** (3.2.6): in champion select and in game, players in a party (Duo, Trio, Party ×4/×5) get the same colour, a coloured edge and a "Duo"/"Trio" chip – in your team and among the enemies. Your own party comes from your lobby; for everyone else LUMA looks at who was on the same team at least twice in their recent games. Hover a row to see with whom.
 - **Your last game at a glance** (3.2.7): on your profile a card shows your newest game: win or loss, champion, mode, K/D/A, CS, damage and gold per minute, each compared with your average (▲ better, ▼ worse), and for Solo/Duo the LP it brought.
+- **Build styles** (3.2.9): the recommended build now follows one clear style – AP, AD, Crit, On-Hit or Tank – so ability-power and attack-damage items are no longer mixed. The most common style on the champion is the "Standard" and is always shown and set first; if a champion is also played another way often enough (e.g. AP or full crit), small chips on the build card let you pick it. LUMA remembers the choice per champion, writes the items again right away if the build was already set, and keeps the standard core visible underneath with "Zurück zum Standard". The same chips are on the tier list, so you can choose before the game.
+- **Fuller augment lists** (3.2.9): LUMA now reads whole ARAM: Mayhem games of the players it sees (all ten players with their augments, not only the one player), and fills rarely played champions with the augments of similar champions (same class and damage type, marked "≈" in turquoise). Augment rows slide in one after another, their score counts up, and they lift slightly when you point at them.
+- **Glass look** (3.2.9): calmer colours like Apple's dark system colours (neutral graphite instead of blue-tinted surfaces, a quieter indigo instead of neon violet), translucent cards over a soft, still colour background, hairline edges and a fine light edge on top; tier rows are neutral glass with only a thin coloured edge.
 - **Calm start page** (3.2.8): before a game the Live page only shows the status (ready, searching, game found) and which profile is signed in, with a link to "Mein Profil". Games, form, "Letztes Spiel" and "Heute" are on "Mein Profil".
 - **Own line icons** (3.2.8): the sidebar, settings and log buttons and the values of the "Letztes Spiel" card use LUMA's own drawn line icons instead of coloured emoji; they move a little when you point at them (the magnifier tilts, the gear turns, the waves of "Live" open) and the chosen page's icon pops briefly. The values of "Letztes Spiel" count up when the card appears.
 - **"Kennst du schon"** (3.2.7): in champion select and in game, players who were in your recent games show "3× mit dir", "1× gegen dich" under their name (hover for wins with/against them).

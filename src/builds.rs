@@ -34,6 +34,123 @@ pub const MIN_CHAMP_GAMES: usize = 3;
 pub const CORE_SIZE: usize = 3;
 pub const SITUATIONAL_SIZE: usize = 3;
 pub const MIN_ITEM_GOLD: i64 = 900;
+/// Ab so vielen (gewichteten) Spielen wird ein Build-Stil zur Wahl angeboten (geschätzt).
+pub const MIN_STYLE_GAMES: f64 = 3.0;
+/// … und nur, wenn mindestens dieser Anteil der Spiele des Champions ihn nutzt (geschätzt).
+pub const MIN_STYLE_SHARE: f64 = 0.08;
+
+/// Build-Stil eines Item-Builds. Der häufigste Stil eines Champions ist sein Standard;
+/// andere, die oft genug gespielt werden, lassen sich wählen („nur AP“, „voll Krit“ …).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, PartialOrd, Ord)]
+pub enum BuildStyle {
+    Ap,
+    Ad,
+    Crit,
+    OnHit,
+    Tank,
+}
+
+pub const BUILD_STYLES: [BuildStyle; 5] = [BuildStyle::Ap, BuildStyle::Ad, BuildStyle::Crit, BuildStyle::OnHit, BuildStyle::Tank];
+
+impl BuildStyle {
+    /// Schlüssel zum Speichern in den Einstellungen.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Ap => "ap",
+            Self::Ad => "ad",
+            Self::Crit => "crit",
+            Self::OnHit => "onhit",
+            Self::Tank => "tank",
+        }
+    }
+    pub fn from_key(k: &str) -> Option<Self> {
+        BUILD_STYLES.into_iter().find(|s| s.key() == k)
+    }
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Ap => "AP",
+            Self::Ad => "AD",
+            Self::Crit => "Krit",
+            Self::OnHit => "On-Hit",
+            Self::Tank => "Tank",
+        }
+    }
+    pub fn hint(self) -> &'static str {
+        match self {
+            Self::Ap => "Fähigkeitsstärke – keine Angriffsschaden- oder Krit-Items",
+            Self::Ad => "Angriffsschaden ohne Krit – keine Fähigkeitsstärke-Items",
+            Self::Crit => "Kritische Treffer – keine Fähigkeitsstärke-Items",
+            Self::OnHit => "Angriffstempo und Treffer-Effekte – keine Krit-Items",
+            Self::Tank => "Leben und Resistenzen – keine Angriffsschaden- oder Krit-Items",
+        }
+    }
+    /// Kennzeichnendes Item dieses Stils (zum Erkennen eines Builds).
+    pub fn signature(self, it: &ddragon::Item) -> bool {
+        match self {
+            Self::Ap => it.is_ap(),
+            Self::Ad => it.is_ad() && !it.is_crit(),
+            Self::Crit => it.is_crit(),
+            Self::OnHit => it.is_as() && !it.is_crit(),
+            Self::Tank => it.is_def() && !it.is_ap() && !it.is_ad() && !it.is_crit() && !it.is_as(),
+        }
+    }
+    /// Passt ein Item in diesen Stil? (Stiefel passen immer.)
+    pub fn fits(self, it: &ddragon::Item) -> bool {
+        if it.boots {
+            return true;
+        }
+        match self {
+            Self::Ap => !it.is_ad() && !it.is_crit(),
+            Self::Ad => !it.is_ap() && !it.is_crit(),
+            Self::Crit => !it.is_ap(),
+            Self::OnHit => !it.is_crit() && (!it.is_ap() || it.is_as()),
+            Self::Tank => !it.is_ad() && !it.is_crit() && (!it.is_ap() || it.is_def()),
+        }
+    }
+}
+
+/// Stil eines gespielten Builds aus seinen fertigen Items (ohne Stiefel); `None` bei zu
+/// wenigen Items oder ohne klare Richtung.
+pub fn classify(items: &[i64]) -> Option<BuildStyle> {
+    use BuildStyle::*;
+    let its: Vec<ddragon::Item> = items.iter().filter(|i| usable(**i)).filter_map(|i| ddragon::item(*i)).filter(|i| !i.boots).collect();
+    if its.len() < 2 {
+        return None;
+    }
+    let n = |st: BuildStyle| its.iter().filter(|i| st.signature(i)).count();
+    let (ap, ad, crit, oh, tank) = (n(Ap), n(Ad), n(Crit), n(OnHit), n(Tank));
+    Some(if crit >= 2 {
+        Crit
+    } else if tank >= 3 || (tank >= 2 && tank > ap && tank > ad) {
+        Tank
+    } else if oh >= 2 && oh * 2 >= its.len() {
+        OnHit
+    } else if ap >= 2 && ap >= ad {
+        Ap
+    } else if ad >= 2 {
+        Ad
+    } else if ap > ad {
+        Ap
+    } else if ad > ap {
+        Ad
+    } else {
+        return None;
+    })
+}
+
+/// Ein wählbarer Build-Stil mit seinen (gewichteten) Spielen und Siegen.
+#[derive(Clone, Debug)]
+pub struct StyleOption {
+    pub style: BuildStyle,
+    pub games: f64,
+    pub wins: f64,
+}
+
+impl StyleOption {
+    pub fn winrate(&self) -> f64 {
+        if self.games > 0.0 { self.wins * 100.0 / self.games } else { 0.0 }
+    }
+}
 
 /// Modusgruppe für die Item-Statistik.
 pub fn mode_group(queue: i64, mode: &str) -> &'static str {
@@ -84,6 +201,10 @@ pub struct ItemDb {
     pub community: HashMap<String, Value>,
     #[serde(skip)]
     dirty: bool,
+    /// Demo/Selbsttest: nur im Speicher, nie auf die Festplatte (sonst landen erfundene
+    /// Spiele in deiner echten Statistik).
+    #[serde(skip)]
+    pub ephemeral: bool,
 }
 
 fn db_path() -> PathBuf {
@@ -204,8 +325,35 @@ impl ItemDb {
         true
     }
 
+    /// Ein ganzes Spiel aufnehmen: alle zehn Spieler mit Items und Augmenten (statt nur des
+    /// einen Spielers, aus dessen Verlauf es stammt). Gibt zurück, wie viele neu dazukamen.
+    pub fn add_detail(&mut self, d: &crate::stats::GameDetail) -> usize {
+        self.seen.insert(format!("d:{}", d.game_id));
+        self.dirty = true;
+        if d.game_id == 0 || (d.duration_s > 0 && d.duration_s < crate::stats::REMAKE_SECONDS) {
+            return 0;
+        }
+        let group = mode_group(d.queue_id, &d.mode).to_string();
+        let mut n = 0;
+        for t in &d.teams {
+            for p in &t.players {
+                if p.champion == 0 || p.items.is_empty() || !self.seen.insert(format!("{}:{}", d.game_id, p.champion)) {
+                    continue;
+                }
+                self.samples.push(BuildSample { c: p.champion, w: t.win, i: p.items.clone(), g: group.clone(), a: p.augments.clone(), p: None });
+                n += 1;
+            }
+        }
+        n
+    }
+
+    /// Ganzes Spiel schon ausgewertet?
+    pub fn has_detail(&self, game_id: i64) -> bool {
+        self.seen.contains(&format!("d:{game_id}"))
+    }
+
     pub fn save(&mut self) {
-        if !self.dirty {
+        if !self.dirty || self.ephemeral {
             return;
         }
         if let Ok(t) = serde_json::to_string(self) {
@@ -222,8 +370,14 @@ impl ItemDb {
         self.samples.iter().filter(|s| s.c == champ && s.g == group).count()
     }
 
-    /// Empfohlener Build für Champion + Modusgruppe.
+    /// Empfohlener Build für Champion + Modusgruppe (Standard-Stil).
     pub fn recommend(&self, champ: i64, group: &str) -> ItemPlan {
+        self.recommend_style(champ, group, None)
+    }
+
+    /// Empfohlener Build in einem gewählten Stil (`None` = Standard, der häufigste Stil).
+    /// Ein Stil ohne Spiele auf dem Champion fällt auf den Standard zurück.
+    pub fn recommend_style(&self, champ: i64, group: &str, want: Option<BuildStyle>) -> ItemPlan {
         let mut plan = ItemPlan { champion: champ, group: group.to_string(), ..Default::default() };
         // Reihenfolge der Datenquellen: gleiche Modusgruppe, dann verwandte.
         let groups: Vec<&str> = match group {
@@ -282,10 +436,50 @@ impl ItemDb {
                 }
             }
         }
+        // Build-Stile: aus jedem Spiel (eigene Daten) bzw. aus den Item-Zahlen (Community:
+        // ein Build hat mindestens zwei kennzeichnende Items, also zählt das zweithäufigste).
+        let classes: Vec<Option<BuildStyle>> = weighted.iter().map(|(s, _)| classify(&s.i)).collect();
+        let mut style_w: HashMap<BuildStyle, (f64, f64)> = HashMap::new();
+        for ((s, wt), c) in weighted.iter().zip(&classes) {
+            if let Some(c) = c {
+                let e = style_w.entry(*c).or_default();
+                e.0 += wt;
+                e.1 += if s.w { *wt } else { 0.0 };
+            }
+        }
+        if use_community {
+            for st in BUILD_STYLES {
+                let mut v: Vec<(f64, f64)> = community_items
+                    .iter()
+                    .filter(|(id, _)| usable(**id) && ddragon::item(**id).is_some_and(|i| !i.boots && st.signature(&i)))
+                    .map(|(_, (g, w, _))| (*g, *w))
+                    .collect();
+                v.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+                if let Some(x) = v.get(1).filter(|x| x.0 > 0.0) {
+                    style_w.insert(st, *x);
+                }
+            }
+        }
+        let total: f64 = style_w.values().map(|v| v.0).sum();
+        let mut ranked: Vec<StyleOption> = style_w.iter().map(|(st, v)| StyleOption { style: *st, games: v.0, wins: v.1 }).collect();
+        ranked.sort_by(|a, b| b.games.partial_cmp(&a.games).unwrap_or(std::cmp::Ordering::Equal).then(a.style.cmp(&b.style)));
+        let standard = ranked.first().map(|o| o.style);
+        plan.styles = ranked.iter().enumerate().filter(|(i, o)| *i == 0 || (o.games >= MIN_STYLE_GAMES && o.games >= total * MIN_STYLE_SHARE)).map(|(_, o)| o.clone()).collect();
+        let chosen = want.filter(|w| plan.styles.iter().any(|o| o.style == *w)).or(standard);
+        plan.standard = standard;
+        plan.style = chosen;
+        if let Some(st) = chosen {
+            // nur Spiele dieses Stils (wenn es welche gibt), damit AP- und AD-Items nicht gemischt werden
+            if weighted.iter().zip(&classes).any(|(_, c)| *c == Some(st)) {
+                weighted = weighted.into_iter().zip(classes).filter(|(_, c)| *c == Some(st)).map(|(w, _)| w).collect();
+            }
+            plan.style_games = style_w.get(&st).map_or(0.0, |v| v.0);
+        }
+        let fits = |id: i64| chosen.map_or(true, |st| ddragon::item(id).is_some_and(|i| st.fits(&i)));
         let mut stats: HashMap<i64, (f64, f64, f64)> = HashMap::new();
         if use_community {
             for (id, (g, w, pos)) in &community_items {
-                if usable(*id) {
+                if usable(*id) && fits(*id) {
                     stats.insert(*id, (*g, *w, *pos));
                 }
             }
@@ -294,6 +488,10 @@ impl ItemDb {
             let mut pos = 0.0;
             for id in &s.i {
                 if !usable(*id) {
+                    continue;
+                }
+                if !fits(*id) {
+                    pos += 1.0;
                     continue;
                 }
                 let e = stats.entry(*id).or_default();
@@ -333,6 +531,9 @@ impl ItemDb {
             src += " + ähnliche Champions";
         }
         plan.source = src;
+        if plan.custom_style() {
+            plan.standard_core = self.recommend_style(champ, group, None).core.iter().map(|p| p.id).collect();
+        }
         plan
     }
 }
@@ -366,11 +567,23 @@ pub struct ItemPlan {
     pub games: usize,
     pub similar: bool,
     pub source: String,
+    /// Stil dieses Builds, der Standard-Stil (häufigster) und alle wählbaren Stile
+    /// (der Standard zuerst). Spiele im gewählten Stil (gewichtet).
+    pub style: Option<BuildStyle>,
+    pub standard: Option<BuildStyle>,
+    pub styles: Vec<StyleOption>,
+    pub style_games: f64,
+    /// Kern-Items des Standard-Builds (nur gefüllt, wenn ein anderer Stil gewählt ist).
+    pub standard_core: Vec<i64>,
 }
 
 impl ItemPlan {
     pub fn is_empty(&self) -> bool {
         self.core.is_empty() && self.boots.is_none()
+    }
+    /// Ist ein anderer als der Standard-Stil gewählt?
+    pub fn custom_style(&self) -> bool {
+        self.style.is_some() && self.style != self.standard
     }
     /// Startitems/Verbrauchsgüter je Modus (geschätzt, Standard-Shop).
     pub fn starters(&self) -> Vec<i64> {

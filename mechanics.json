@@ -435,7 +435,7 @@
     {
       "name": "accent colour",
       "group": "look",
-      "value": "#8c5cff",
+      "value": "#6e6af0",
       "estimated": true
     },
     {
@@ -1301,6 +1301,144 @@
       "group": "icons",
       "value": 45,
       "unit": "deg",
+      "estimated": true
+    },
+    {
+      "name": "build style min games",
+      "group": "build-styles",
+      "value": 3,
+      "unit": "games",
+      "estimated": true
+    },
+    {
+      "name": "build style min share",
+      "group": "build-styles",
+      "value": 8,
+      "unit": "%",
+      "estimated": true
+    },
+    {
+      "name": "crit style min crit items",
+      "group": "build-styles",
+      "value": 2,
+      "unit": "items",
+      "estimated": true
+    },
+    {
+      "name": "tank style min tank items",
+      "group": "build-styles",
+      "value": 3,
+      "unit": "items",
+      "estimated": true
+    },
+    {
+      "name": "on-hit style min share of build",
+      "group": "build-styles",
+      "value": 50,
+      "unit": "%",
+      "estimated": true
+    },
+    {
+      "name": "item stats source",
+      "group": "build-styles",
+      "value": "Data Dragon item.json stats and tags",
+      "source": "ddragon item.json 16.24.1 (ddragon.rs)"
+    },
+    {
+      "name": "style chip select time",
+      "group": "build-styles",
+      "value": 0.18,
+      "unit": "s",
+      "estimated": true
+    },
+    {
+      "name": "whole games per player",
+      "group": "augments",
+      "value": 10,
+      "unit": "games",
+      "estimated": true
+    },
+    {
+      "name": "whole games per session",
+      "group": "augments",
+      "value": 400,
+      "unit": "games",
+      "estimated": true
+    },
+    {
+      "name": "pause between whole games",
+      "group": "augments",
+      "value": 200,
+      "unit": "ms",
+      "estimated": true
+    },
+    {
+      "name": "augment global prior",
+      "group": "augments",
+      "value": 10,
+      "unit": "games",
+      "estimated": true
+    },
+    {
+      "name": "augment similar-champion prior",
+      "group": "augments",
+      "value": 6,
+      "unit": "games",
+      "estimated": true
+    },
+    {
+      "name": "augment min games on similar champions",
+      "group": "augments",
+      "value": 3,
+      "unit": "games",
+      "estimated": true
+    },
+    {
+      "name": "remake limit",
+      "group": "augments",
+      "value": 300,
+      "unit": "s",
+      "source": "stats.rs REMAKE_SECONDS (existing)"
+    },
+    {
+      "name": "glass card corner radius",
+      "group": "look",
+      "value": 16,
+      "unit": "px",
+      "estimated": true
+    },
+    {
+      "name": "glass card cover",
+      "group": "look",
+      "value": 69,
+      "unit": "%",
+      "estimated": true
+    },
+    {
+      "name": "glass hairline white",
+      "group": "look",
+      "value": 7,
+      "unit": "%",
+      "estimated": true
+    },
+    {
+      "name": "glass light edge white",
+      "group": "look",
+      "value": 15,
+      "unit": "%",
+      "estimated": true
+    },
+    {
+      "name": "background colour",
+      "group": "look",
+      "value": "#0b0b0f",
+      "estimated": true
+    },
+    {
+      "name": "augment row slide-in",
+      "group": "look",
+      "value": 14,
+      "unit": "px",
       "estimated": true
     }
   ]

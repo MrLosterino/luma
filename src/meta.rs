@@ -107,8 +107,12 @@ pub fn tier_list(db: &ItemDb, group: &str, role: Option<u8>) -> TierList {
 #[derive(Clone, Debug)]
 pub struct AugmentPick {
     pub id: i64,
+    /// Spiele und Siege mit diesem Augment auf dem Champion selbst.
     pub games: u32,
     pub wins: u32,
+    /// Spiele und Siege auf ähnlichen Champions (gleiche Klasse, gleiche Schadensart).
+    pub similar_games: u32,
+    pub similar_wins: u32,
     /// Geglättete Siegquote (Prozent).
     pub score: f64,
 }
@@ -117,66 +121,149 @@ impl AugmentPick {
     pub fn winrate(&self) -> f64 {
         self.wins as f64 * 100.0 / self.games.max(1) as f64
     }
+    pub fn similar_winrate(&self) -> f64 {
+        self.similar_wins as f64 * 100.0 / self.similar_games.max(1) as f64
+    }
+    /// Nur von ähnlichen Champions bekannt (auf dem Champion selbst noch nie gesehen).
+    pub fn from_similar(&self) -> bool {
+        self.games == 0
+    }
+}
+
+/// Glättung zur Siegquote ähnlicher Champions (Spiele) und zur Siegquote über alle Champions.
+pub const AUGMENT_CLASS_PRIOR: f64 = 6.0;
+pub const AUGMENT_GLOBAL_PRIOR: f64 = 10.0;
+/// Ab so vielen Spielen auf ähnlichen Champions wird ein Augment auch ohne eigene Daten gezeigt.
+pub const MIN_SIMILAR_AUGMENT_GAMES: u32 = 3;
+
+type Gw = (u32, u32);
+
+/// Augment-Zahlen je Champion (ARAM: Mayhem) aus allen Quellen; je Champion und Augment die
+/// Quelle mit den meisten Spielen (sie überlappen sich). Dazu Spiele/Siege je Champion.
+fn augment_table(db: &ItemDb) -> (HashMap<i64, HashMap<i64, Gw>>, HashMap<i64, Gw>, [bool; 3]) {
+    let mut per: HashMap<i64, HashMap<i64, Gw>> = HashMap::new();
+    let mut champs: HashMap<i64, Gw> = HashMap::new();
+    let mut used = [false; 3];
+    for s in db.samples.iter().filter(|s| s.g == "KIWI") {
+        let e = champs.entry(s.c).or_default();
+        e.0 += 1;
+        e.1 += s.w as u32;
+        for a in &s.a {
+            let e = per.entry(s.c).or_default().entry(*a).or_default();
+            e.0 += 1;
+            e.1 += s.w as u32;
+            used[0] = true;
+        }
+    }
+    let mut take = |c: i64, a: i64, gw: Gw| {
+        let e = per.entry(c).or_default().entry(a).or_default();
+        if gw.0 > e.0 {
+            *e = gw;
+        }
+    };
+    for (c, m) in &db.luma_augments {
+        for (a, gw) in m {
+            take(*c, *a, *gw);
+            used[1] = true;
+        }
+    }
+    if let Some(cm) = db.community.get("KIWI") {
+        if let Some(serde_json::Value::Object(all)) = cm.get("augments") {
+            for (ck, m) in all {
+                let (Ok(c), serde_json::Value::Object(m)) = (ck.parse::<i64>(), m) else { continue };
+                for (k, v) in m {
+                    let (Ok(a), Some(arr)) = (k.parse::<i64>(), v.as_array()) else { continue };
+                    let g = arr.first().and_then(|x| x.as_u64()).unwrap_or(0) as u32;
+                    let w = arr.get(1).and_then(|x| x.as_u64()).unwrap_or(0) as u32;
+                    take(c, a, (g, w));
+                    used[2] = true;
+                }
+            }
+        }
+        if let Some(serde_json::Value::Object(cg)) = cm.get("champs") {
+            for (ck, v) in cg {
+                let (Ok(c), Some(a)) = (ck.parse::<i64>(), v.as_array()) else { continue };
+                let g = a.first().and_then(|x| x.as_u64()).unwrap_or(0) as u32;
+                let e = champs.entry(c).or_default();
+                if g > e.0 {
+                    *e = (g, a.get(1).and_then(|x| x.as_u64()).unwrap_or(0) as u32);
+                }
+            }
+        }
+    }
+    (per, champs, used)
+}
+
+/// Ähnliche Champions: gleiche erste Klasse (Kämpfer, Magier …) und gleiche Schadensart
+/// (wie bei den Items). Ohne Champion-Daten: keiner.
+pub fn similar_to(champ: i64, other: i64) -> bool {
+    match (crate::ddragon::champion(champ), crate::ddragon::champion(other)) {
+        (Some(a), Some(b)) => other != champ && a.tags.first().is_some() && a.tags.first() == b.tags.first() && (a.magic >= a.attack) == (b.magic >= b.attack),
+        _ => false,
+    }
 }
 
 /// Beste Augmente eines Champions in ARAM: Mayhem. Rückgabe: Liste (beste zuerst),
 /// Spiele des Champions, Beschreibung der Quelle.
+///
+/// Wertung in drei Stufen, damit auch selten gespielte Champions eine volle Liste bekommen:
+/// Siegquote des Augments über alle Champions → geglättet zu der auf ähnlichen Champions →
+/// geglättet zu der auf dem Champion selbst. Augmente, die auf dem Champion noch nie gewählt
+/// wurden, kommen mit den Zahlen ähnlicher Champions dazu (gekennzeichnet).
 pub fn augments_for(db: &ItemDb, champ: i64) -> (Vec<AugmentPick>, u32, String) {
-    // Drei Quellen; je Augment die mit den meisten Spielen (sie überlappen sich).
-    let mut own: HashMap<i64, (u32, u32)> = HashMap::new();
-    let mut champ_games = (0u32, 0u32);
-    for s in db.samples.iter().filter(|s| s.c == champ && s.g == "KIWI") {
-        champ_games.0 += 1;
-        champ_games.1 += s.w as u32;
-        for a in &s.a {
-            let e = own.entry(*a).or_default();
-            e.0 += 1;
-            e.1 += s.w as u32;
-        }
-    }
-    let mut merged = own.clone();
-    let mut sources = Vec::new();
-    if !own.is_empty() {
-        sources.push(format!("{} eigene Spiele", own.values().map(|v| v.0).max().unwrap_or(0).max(champ_games.0)));
-    }
-    if let Some(m) = db.luma_augments.get(&champ) {
-        for (a, gw) in m {
-            let e = merged.entry(*a).or_default();
-            if gw.0 > e.0 {
-                *e = *gw;
+    let (per, champs, used) = augment_table(db);
+    let mut global: HashMap<i64, Gw> = HashMap::new();
+    let mut class: HashMap<i64, Gw> = HashMap::new();
+    let mut class_champs = 0u32;
+    for (c, m) in &per {
+        let sim = similar_to(champ, *c);
+        class_champs += sim as u32;
+        for (a, (g, w)) in m {
+            let e = global.entry(*a).or_default();
+            e.0 += g;
+            e.1 += w;
+            if sim {
+                let e = class.entry(*a).or_default();
+                e.0 += g;
+                e.1 += w;
             }
         }
+    }
+    let (tg, tw) = global.values().fold((0u32, 0u32), |s, v| (s.0 + v.0, s.1 + v.1));
+    let mean = if tg > 0 { tw as f64 / tg as f64 } else { 0.5 };
+    let own = per.get(&champ).cloned().unwrap_or_default();
+    let champ_games = champs.get(&champ).copied().unwrap_or((0, 0)).0.max(own.values().map(|v| v.0).max().unwrap_or(0));
+    let mut ids: Vec<i64> = own.keys().copied().collect();
+    ids.extend(class.iter().filter(|(a, v)| v.0 >= MIN_SIMILAR_AUGMENT_GAMES && !own.contains_key(a)).map(|(a, _)| *a));
+    let mut list: Vec<AugmentPick> = ids
+        .into_iter()
+        .filter(|a| *a > 0)
+        .map(|id| {
+            let (gg, gw) = global.get(&id).copied().unwrap_or((0, 0));
+            let (cg, cw) = class.get(&id).copied().unwrap_or((0, 0));
+            let (g, w) = own.get(&id).copied().unwrap_or((0, 0));
+            let g_rate = (gw as f64 + AUGMENT_GLOBAL_PRIOR * mean) / (gg as f64 + AUGMENT_GLOBAL_PRIOR);
+            let c_rate = (cw as f64 + AUGMENT_CLASS_PRIOR * g_rate) / (cg as f64 + AUGMENT_CLASS_PRIOR);
+            let score = (w as f64 + AUGMENT_PRIOR * c_rate) / (g as f64 + AUGMENT_PRIOR) * 100.0;
+            AugmentPick { id, games: g, wins: w, similar_games: cg, similar_wins: cw, score }
+        })
+        .filter(|p| p.games >= MIN_AUGMENT_GAMES || p.similar_games >= MIN_SIMILAR_AUGMENT_GAMES)
+        .collect();
+    list.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap_or(std::cmp::Ordering::Equal).then((b.games + b.similar_games).cmp(&(a.games + a.similar_games))));
+    let mut sources: Vec<String> = Vec::new();
+    if used[0] {
+        sources.push("eigene Spiele".to_string());
+    }
+    if used[1] {
         sources.push("LUMA-Daten".to_string());
     }
-    if let Some(c) = db.community.get("KIWI") {
-        if let Some(serde_json::Value::Object(m)) = c["augments"].get(champ.to_string()) {
-            for (k, v) in m {
-                let (Ok(a), Some(arr)) = (k.parse::<i64>(), v.as_array()) else { continue };
-                let g = arr.first().and_then(|x| x.as_u64()).unwrap_or(0) as u32;
-                let w = arr.get(1).and_then(|x| x.as_u64()).unwrap_or(0) as u32;
-                let e = merged.entry(a).or_default();
-                if g > e.0 {
-                    *e = (g, w);
-                }
-            }
-            sources.push("Community-Server".to_string());
-        }
-        if let Some(a) = c["champs"][champ.to_string()].as_array() {
-            let g = a.first().and_then(|x| x.as_u64()).unwrap_or(0) as u32;
-            if g > champ_games.0 {
-                champ_games = (g, a.get(1).and_then(|x| x.as_u64()).unwrap_or(0) as u32);
-            }
-        }
+    if used[2] {
+        sources.push("Community-Server".to_string());
     }
-    // Spiele des Champions mindestens so viele wie Augment-Picks einer Seltenheit
-    let base = if champ_games.0 > 0 { champ_games.1 as f64 / champ_games.0 as f64 } else { 0.5 };
-    let mut list: Vec<AugmentPick> = merged
-        .into_iter()
-        .filter(|(_, (g, _))| *g >= MIN_AUGMENT_GAMES)
-        .map(|(id, (games, wins))| AugmentPick { id, games, wins, score: (wins as f64 + AUGMENT_PRIOR * base) / (games as f64 + AUGMENT_PRIOR) * 100.0 })
-        .collect();
-    list.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap_or(std::cmp::Ordering::Equal).then(b.games.cmp(&a.games)));
-    (list, champ_games.0, if sources.is_empty() { "noch keine Daten".into() } else { sources.join(" + ") })
+    if list.iter().any(|p| p.from_similar()) {
+        sources.push(format!("{class_champs} ähnliche Champions"));
+    }
+    (list, champ_games, if sources.is_empty() { "noch keine Daten".into() } else { sources.join(" + ") })
 }
 
 /// Champions mit Augment-Daten (meiste Spiele zuerst).
