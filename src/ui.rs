@@ -140,10 +140,15 @@ pub struct DrawStats {
     pub champ_modes: usize,
     pub champ_meta: bool,
     pub champ_offmeta: usize,
-    /// Champion-Liste: Modus-Filter-Knöpfe, Kacheln mit Stufen-Plakette, „Zuletzt angesehen“.
+    /// Champion-Liste: Modus-Filter-Knöpfe, Kacheln mit Stufe, Stufen-Abschnitte (wie eine Tier-Liste).
     pub champ_pills: usize,
+    /// Sortier-Knöpfe und ob die ersten Kacheln wirklich nach Stufe sortiert sind.
+    pub champ_sorts: usize,
+    pub champ_sorted: bool,
+    /// Champion-Seite: Hinweis „Build aus anderem Modus“ gezeigt.
+    pub champ_borrowed: bool,
     pub champ_tier_tags: usize,
-    pub champ_recent: usize,
+    pub champ_tier_sections: usize,
     /// Startansicht der Suche (Suchfeld mittig), ihre Verlaufs-Chips und Spieler-Karten.
     pub search_home: bool,
     pub search_chips: usize,
@@ -535,6 +540,17 @@ impl App {
         ease_out(t)
     }
 
+    /// Wie `appear`, aber nur in der ersten Sekunde nach dem Öffnen der Seite: was danach dazukommt
+    /// (neue Daten vom Daten-Sammler), steht sofort da, damit die Seite ruhig bleibt.
+    fn appear_late(&mut self, ui: &Ui, key: impl std::hash::Hash + std::fmt::Debug, delay: f64, dur: f64) -> f32 {
+        let id = egui::Id::new(&key);
+        let now = ui.input(|i| i.time);
+        if !self.anim.contains_key(&id) && now - self.page_at > 1.0 {
+            self.anim.insert(id, (now - 10.0, self.frame));
+        }
+        self.appear(ui, key, delay, dur)
+    }
+
     /// Zahl, die beim Erscheinen hochzählt und Änderungen weich nachzieht.
     fn count(&mut self, ui: &Ui, key: impl std::hash::Hash + Clone + std::fmt::Debug, target: f32) -> f32 {
         let t = self.appear(ui, ("count", key.clone()), 0.05, 0.7);
@@ -884,11 +900,12 @@ impl App {
                     self.meta.tier_mode = std::env::var("LUMA_SHOT_TAB").ok().and_then(|t| t.parse().ok()).unwrap_or(0);
                 }
                 if p == Page::Build && std::env::var("LUMA_SHOT_SEL").is_err() {
-                    // Champion-Liste: Modus-Filter aus LUMA_SHOT_TAB, „Zuletzt angesehen“ aus dem Demo-Team
-                    self.meta.champ_list_mode = std::env::var("LUMA_SHOT_TAB").ok().and_then(|t| t.parse().ok()).unwrap_or(0).min(4);
-                    if self.meta.champ_recent.is_empty() {
-                        self.meta.champ_recent = s.team.iter().map(|t| t.champion).filter(|c| *c > 0).take(5).collect();
+                    // Champion-Liste: Modus-Filter aus LUMA_SHOT_TAB, Sortierung aus LUMA_SHOT_SORT
+                    if let Some(t) = std::env::var("LUMA_SHOT_TAB").ok().and_then(|t| t.parse::<usize>().ok()) {
+                        self.meta.champ_list_mode = t.min(4);
+                        self.meta.champ_list_init = true;
                     }
+                    self.meta.champ_sort = std::env::var("LUMA_SHOT_SORT").ok().and_then(|t| t.parse().ok()).unwrap_or(0).min(3);
                 }
                 if p == Page::Tft {
                     self.meta.tft_tab = std::env::var("LUMA_SHOT_TAB").ok().and_then(|t| t.parse().ok()).unwrap_or(0);

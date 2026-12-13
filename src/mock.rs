@@ -211,9 +211,9 @@ impl MockClient {
             } else if mayhem {
                 2400
             } else {
-                420
+                [420, 450, 1700][g % 3]
             };
-            let mode = match queue { 2400 => "KIWI", 450 => "ARAM", _ => "CLASSIC" };
+            let mode = match queue { 2400 => "KIWI", 450 => "ARAM", 1700 => "CHERRY", _ => "CLASSIC" };
             let (lane, role) = demo_lane(champ);
             let minutes = 15 + rng.next() % 20;
             let duration = if g == 7 && i == 3 { 200 } else { minutes as i64 * 60 + (rng.next() % 60) as i64 };

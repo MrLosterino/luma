@@ -187,7 +187,19 @@ pub struct BuildSample {
     /// Rolle auf der Kluft (0 Top … 4 Support).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub p: Option<u8>,
+    /// Beginn des Spiels (ms seit 1970); 0 = unbekannt (vor 3.4.1 gesammelt).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub t: i64,
 }
+
+fn is_zero(v: &i64) -> bool {
+    *v == 0
+}
+
+/// Spiele älter als so viele Tage fallen aus der Statistik (hält sie aktuell).
+pub const MAX_AGE_DAYS: i64 = 45;
+/// Builds ohne Datum (vor 3.4.1 gesammelt) bleiben, bis ihr Modus so viele datierte hat.
+pub const UNDATED_KEEP_UNTIL: usize = 500;
 
 #[derive(Default, Serialize, Deserialize)]
 pub struct ItemDb {
@@ -225,7 +237,28 @@ impl ItemDb {
             db.save();
         }
         db.load_community_cache();
+        if db.prune(crate::history::now_ms()) > 0 {
+            db.save();
+        }
         db
+    }
+
+    /// Hält die Statistik aktuell: entfernt Spiele, die älter als `MAX_AGE_DAYS` sind, und alte
+    /// Builds ohne Datum, sobald ihr Modus genug datierte hat. Gibt zurück, wie viele es waren.
+    /// (Die Spiel-IDs bleiben gemerkt, damit sie nicht wieder hereinkommen.)
+    pub fn prune(&mut self, now_ms: i64) -> usize {
+        let cut = now_ms - MAX_AGE_DAYS * 86_400_000;
+        let mut dated: HashMap<String, usize> = HashMap::new();
+        for s in self.samples.iter().filter(|s| s.t >= cut && s.t > 0) {
+            *dated.entry(s.g.clone()).or_default() += 1;
+        }
+        let before = self.samples.len();
+        self.samples.retain(|s| if s.t > 0 { s.t >= cut } else { dated.get(&s.g).copied().unwrap_or(0) < UNDATED_KEEP_UNTIL });
+        let n = before - self.samples.len();
+        if n > 0 {
+            self.dirty = true;
+        }
+        n
     }
 
     /// Übernimmt %APPDATA%\LUMA\item_builds.json (Builds aller 10 Spieler aus
@@ -243,7 +276,7 @@ impl ItemDb {
                     if items.is_empty() {
                         continue;
                     }
-                    self.samples.push(BuildSample { c, w: b["win"].as_bool().unwrap_or(false), i: items, g: "KIWI".into(), a: Vec::new(), p: None });
+                    self.samples.push(BuildSample { c, w: b["win"].as_bool().unwrap_or(false), i: items, g: "KIWI".into(), a: Vec::new(), p: None, t: 0 });
                     n += 1;
                 }
             }
@@ -320,6 +353,7 @@ impl ItemDb {
             g: mode_group(row.queue_id, &row.mode).to_string(),
             a: row.augments.clone(),
             p: row.position.map(|p| p as u8),
+            t: row.created_ms,
         });
         self.dirty = true;
         true
@@ -340,7 +374,7 @@ impl ItemDb {
                 if p.champion == 0 || p.items.is_empty() || !self.seen.insert(format!("{}:{}", d.game_id, p.champion)) {
                     continue;
                 }
-                self.samples.push(BuildSample { c: p.champion, w: t.win, i: p.items.clone(), g: group.clone(), a: p.augments.clone(), p: None });
+                self.samples.push(BuildSample { c: p.champion, w: t.win, i: p.items.clone(), g: group.clone(), a: p.augments.clone(), p: None, t: d.created_ms });
                 n += 1;
             }
         }
@@ -383,7 +417,7 @@ impl ItemDb {
         let groups: Vec<&str> = match group {
             "KIWI" => vec!["KIWI", "ARAM", "SR"],
             "ARAM" => vec!["ARAM", "KIWI", "SR"],
-            "ARENA" => vec!["ARENA", "SR"],
+            "ARENA" => vec!["ARENA", "SR", "ARAM", "KIWI"],
             _ => vec!["SR", "ARAM", "KIWI"],
         };
         let mut pool: Vec<&BuildSample> = Vec::new();
@@ -527,6 +561,7 @@ impl ItemDb {
         if used_group != group && !pool.is_empty() {
             src += &format!(" (Daten aus {})", crate::stats::mode_name(&used_group));
         }
+        plan.data_group = if pool.is_empty() && !use_community { group.to_string() } else { used_group.clone() };
         if similar {
             src += " + ähnliche Champions";
         }
@@ -567,6 +602,8 @@ pub struct ItemPlan {
     pub games: usize,
     pub similar: bool,
     pub source: String,
+    /// Modusgruppe, aus der die Items stammen (sonst die gewünschte, wenn es keine Daten gab).
+    pub data_group: String,
     /// Stil dieses Builds, der Standard-Stil (häufigster) und alle wählbaren Stile
     /// (der Standard zuerst). Spiele im gewählten Stil (gewichtet).
     pub style: Option<BuildStyle>,
@@ -801,5 +838,33 @@ pub fn clear_item_files(dir: &std::path::Path) {
                 let _ = std::fs::remove_file(e.path());
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample(g: &str, t: i64) -> BuildSample {
+        BuildSample { c: 1, w: true, i: vec![1001], g: g.into(), a: Vec::new(), p: None, t }
+    }
+
+    #[test]
+    fn prune_keeps_data_current() {
+        let now = 1_800_000_000_000i64;
+        let day = 86_400_000i64;
+        let mut db = ItemDb::default();
+        db.samples.push(sample("SR", now - 2 * day));
+        db.samples.push(sample("SR", now - (MAX_AGE_DAYS + 1) * day));
+        db.samples.push(sample("SR", 0));
+        assert_eq!(db.prune(now), 1, "only the game older than the limit goes");
+        assert_eq!(db.samples.len(), 2);
+        // genug datierte Spiele im Modus: alte ohne Datum fallen heraus
+        for _ in 0..UNDATED_KEEP_UNTIL {
+            db.samples.push(sample("SR", now - day));
+        }
+        db.samples.push(sample("ARAM", 0));
+        assert_eq!(db.prune(now), 1);
+        assert!(db.samples.iter().all(|s| s.t > 0 || s.g == "ARAM"));
     }
 }

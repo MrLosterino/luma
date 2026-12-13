@@ -1354,16 +1354,18 @@
     {
       "name": "whole games per player",
       "group": "augments",
-      "value": 10,
+      "value": 12,
       "unit": "games",
-      "estimated": true
+      "estimated": true,
+      "note": "from 3.4.1 games of every harvested mode, before 10 Mayhem games"
     },
     {
-      "name": "whole games per session",
+      "name": "whole games per hour",
       "group": "augments",
-      "value": 400,
+      "value": 240,
       "unit": "games",
-      "estimated": true
+      "estimated": true,
+      "note": "until 3.4.0: 400 per session"
     },
     {
       "name": "pause between whole games",
@@ -1633,23 +1635,108 @@
       "source": "champs.rs champ_home (Alle Modi + 4 modes of meta::MODES)"
     },
     {
-      "name": "champion list recently viewed kept",
-      "group": "champions",
-      "value": 8,
-      "unit": "champions",
-      "estimated": true
-    },
-    {
-      "name": "champion list recently viewed saved to disk",
-      "group": "champions",
-      "value": false,
-      "source": "champs.rs open_champ (MetaUi only)"
-    },
-    {
       "name": "champion page back key",
       "group": "champions",
       "value": "Esc",
       "source": "champs.rs champ_detail"
+    },
+    {
+      "name": "champion list sort options",
+      "group": "champions",
+      "value": "Stufe, Siegquote, Spiele, Name",
+      "source": "champs.rs SORTS"
+    },
+    {
+      "name": "champion list default sort",
+      "group": "champions",
+      "value": "Stufe",
+      "source": "pages.rs MetaUi champ_sort default 0"
+    },
+    {
+      "name": "champion list win-rate sort min games",
+      "group": "champions",
+      "value": 3,
+      "unit": "games",
+      "estimated": true
+    },
+    {
+      "name": "champion tier cell size",
+      "group": "champions",
+      "value": "70 x 98 px, picture 50 px",
+      "source": "champs.rs champ_cell"
+    },
+    {
+      "name": "whole games harvested modes",
+      "group": "builds",
+      "value": "ARAM: Mayhem, ARAM, Arena, Kluft (400/420/430/440/490)",
+      "source": "monitor.rs harvestable (from 3.4.1)"
+    },
+    {
+      "name": "arena team key",
+      "group": "builds",
+      "value": "playerSubteamId",
+      "estimated": true
+    },
+    {
+      "name": "data collector interval",
+      "group": "builds",
+      "value": 600,
+      "unit": "s",
+      "estimated": true
+    },
+    {
+      "name": "data collector first round after start",
+      "group": "builds",
+      "value": 90,
+      "unit": "s",
+      "estimated": true
+    },
+    {
+      "name": "data collector players per round",
+      "group": "builds",
+      "value": 4,
+      "unit": "players",
+      "estimated": true
+    },
+    {
+      "name": "data collector player list max",
+      "group": "builds",
+      "value": 300,
+      "unit": "players",
+      "estimated": true
+    },
+    {
+      "name": "whole games waiting max",
+      "group": "builds",
+      "value": 400,
+      "unit": "games",
+      "estimated": true
+    },
+    {
+      "name": "data collector paused phases",
+      "group": "builds",
+      "value": "ChampSelect, GameStart",
+      "source": "monitor.rs crawl_worker"
+    },
+    {
+      "name": "data collector source",
+      "group": "builds",
+      "value": "League client match history only (no websites)",
+      "source": "monitor.rs crawl_worker, stats.rs recent_games"
+    },
+    {
+      "name": "build max age",
+      "group": "builds",
+      "value": 45,
+      "unit": "days",
+      "estimated": true
+    },
+    {
+      "name": "undated builds kept until dated per mode",
+      "group": "builds",
+      "value": 500,
+      "unit": "builds",
+      "estimated": true
     }
   ]
 }

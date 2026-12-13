@@ -13,6 +13,10 @@ use std::rc::Rc;
 
 /// Kurze Namen der Modi (Reihenfolge wie `meta::MODES`).
 const MODE_SHORT: [&str; 4] = ["Kluft", "ARAM", "ARAM: Mayhem", "Arena"];
+/// Sortierungen der Champion-Liste.
+const SORTS: [&str; 4] = ["Stufe", "Siegquote", "Spiele", "Name"];
+/// Ab so vielen Spielen zählt eine Siegquote beim Sortieren voll (darunter kommen sie danach).
+const SORT_MIN_GAMES: u32 = 3;
 
 /// Spiele/Siege und Stufe je Champion und Modus, dazu die Spieler-Spiele je Modus.
 #[derive(Default)]
@@ -87,6 +91,15 @@ impl App {
     /// Startansicht: Suchfeld in der Mitte, darunter alle Champions (meistgespielte zuerst).
     fn champ_home(&mut self, ui: &mut Ui, s: &Shared, data: &ChampCounts) {
         let avail = ui.available_width();
+        // erster Besuch: Modus des laufenden Spiels (wenn es dazu Daten gibt), sonst der mit den meisten Spielen
+        if !self.meta.champ_list_init {
+            self.meta.champ_list_init = true;
+            let cur = meta::MODES.iter().position(|m| crate::builds::mode_group(s.queue_id, &s.game_mode) == m.0).filter(|i| data.samples[*i] > 0 && !s.game_mode.is_empty());
+            let most = (0..4).max_by_key(|i| data.samples[*i]).filter(|i| data.samples[*i] > 0);
+            if let Some(m) = cur.or(most) {
+                self.meta.champ_list_mode = m + 1;
+            }
+        }
         ui.add_space(18.0);
         ui.vertical_centered(|ui| {
             ui.label(rt("Champion-Builds").size(28.0).strong().color(TEXT));
@@ -140,6 +153,44 @@ impl App {
         if let Some(m) = new_lm {
             self.meta.champ_list_mode = m;
         }
+        // Sortierung: Stufe (Rang), Siegquote, Spiele, Name
+        ui.add_space(8.0);
+        let so = self.meta.champ_sort.min(3);
+        let lead = tr("Sortieren:");
+        let lead_w = ui.painter().layout_no_wrap(lead.clone(), FontId::proportional(12.0), MUTED).size().x;
+        let slabels: Vec<String> = SORTS.iter().map(|x| tr(*x)).collect();
+        let swidths: Vec<f32> = slabels.iter().map(|l| ui.painter().layout_no_wrap(l.clone(), FontId::proportional(12.5), TEXT).size().x + 24.0).collect();
+        let stotal = lead_w + 8.0 + swidths.iter().sum::<f32>() + 6.0 * (swidths.len() - 1) as f32;
+        let mut new_so = None;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            ui.add_space(((avail - stotal) / 2.0).max(0.0));
+            ui.label(RichText::new(&lead).size(12.0).color(MUTED));
+            ui.add_space(2.0);
+            for (i, l) in slabels.iter().enumerate() {
+                if self.mode_pill(ui, l, swidths[i], i == so, 10 + i) {
+                    new_so = Some(i);
+                }
+            }
+        });
+        if let Some(x) = new_so {
+            self.meta.champ_sort = x;
+        }
+        // wie viele Spieler-Spiele LUMA je Modus kennt
+        ui.add_space(6.0);
+        let known: Vec<String> = (0..4).map(|i| format!("{} {}", tr(MODE_SHORT[i]), data.samples[i])).collect();
+        let fresh = if s.counters.crawl_rounds > 0 {
+            let mins = ((crate::history::now_ms() - s.counters.last_crawl_ms).max(0) / 60_000) as u64;
+            let when = if mins == 0 { tr("gerade eben") } else { tr(format!("vor {mins} min")) };
+            tr(format!("Wird laufend aktualisiert (zuletzt {when}) · Spiele der letzten {} Tage", crate::builds::MAX_AGE_DAYS))
+        } else {
+            tr("Sammelt gleich neue Spiele …")
+        };
+        ui.vertical_centered(|ui| {
+            ui.label(rt(fresh.clone()).size(11.5).color(MUTED));
+            ui.label(rt(format!("Spieler-Spiele je Modus: {}", known.join(" · "))).size(11.5).color(MUTED))
+                .on_hover_text(tr("LUMA lädt ganze Spiele (alle Modi) aus den Verläufen der Spieler, die es sieht – du, Mit- und Gegenspieler, gesuchte Spieler. Jedes Spiel bringt die Builds von zehn Spielern."));
+        });
         // Champions: gefiltert, meistgespielte (im gewählten Modus, sonst in allen) zuerst
         let q = ddragon::normalize(&self.meta.champ_search);
         let mut champs: Vec<(i64, String, u32, u32, Option<usize>)> = ddragon::with(|d| d.champions.values().map(|c| (c.key, c.name.clone())).collect::<Vec<_>>())
@@ -147,16 +198,32 @@ impl App {
             .filter(|(_, n)| q.is_empty() || ddragon::normalize(n).contains(&q))
             .map(|(k, n)| {
                 if lm == 0 {
+                    // alle Modi: Spiele zusammen, Stufe aus dem Modus, in dem er am meisten gespielt wird
                     let (g, w) = data.counts.iter().filter_map(|m| m.get(&k)).fold((0, 0), |a, v| (a.0 + v.0, a.1 + v.1));
-                    (k, n, g, w, None)
+                    let main = (0..4).max_by_key(|i| data.counts[*i].get(&k).map_or(0, |v| v.0)).filter(|i| data.counts[*i].contains_key(&k));
+                    (k, n, g, w, main.and_then(|i| data.tiers[i].get(&k).copied()))
                 } else {
                     let (g, w) = data.counts[lm - 1].get(&k).copied().unwrap_or((0, 0));
                     (k, n, g, w, data.tiers[lm - 1].get(&k).copied())
                 }
             })
             .collect();
-        // im Modus: beste Stufe zuerst, dann meiste Spiele; sonst meiste Spiele
-        champs.sort_by(|a, b| a.4.unwrap_or(9).cmp(&b.4.unwrap_or(9)).then(b.2.cmp(&a.2)).then(a.1.cmp(&b.1)));
+        // Sortierung nach Wahl
+        let wr = |c: &(i64, String, u32, u32, Option<usize>)| if c.2 > 0 { c.3 as f32 / c.2 as f32 } else { -1.0 };
+        match so {
+            0 => champs.sort_by(|a, b| {
+                a.4.unwrap_or(9).cmp(&b.4.unwrap_or(9)).then(wr(b).total_cmp(&wr(a))).then(b.2.cmp(&a.2)).then(a.1.cmp(&b.1))
+            }),
+            1 => champs.sort_by(|a, b| {
+                (a.2 < SORT_MIN_GAMES).cmp(&(b.2 < SORT_MIN_GAMES)).then(wr(b).total_cmp(&wr(a))).then(b.2.cmp(&a.2)).then(a.1.cmp(&b.1))
+            }),
+            2 => champs.sort_by(|a, b| b.2.cmp(&a.2).then(a.1.cmp(&b.1))),
+            _ => champs.sort_by(|a, b| a.1.cmp(&b.1)),
+        }
+        if so == 0 {
+            let head: Vec<usize> = champs.iter().take(20).map(|c| c.4.unwrap_or(9)).collect();
+            self.drawn.champ_sorted = head.first().is_some_and(|t| *t < 9) && head.windows(2).all(|w| w[0] <= w[1]);
+        }
         if enter {
             if let Some(c) = champs.first() {
                 self.open_champ(c.0);
@@ -176,31 +243,63 @@ impl App {
             });
         }
         let mut open = None;
-        // Zuletzt angesehen (nur ohne Suchtext)
-        let recent: Vec<i64> = self.meta.champ_recent.clone();
-        if q.is_empty() && !recent.is_empty() {
-            ui.add_space(14.0);
-            ui.label(rt("ZULETZT ANGESEHEN").size(11.0).strong().color(MUTED));
-            ui.add_space(4.0);
-            ui.horizontal_wrapped(|ui| {
+        ui.add_space(16.0);
+        if so == 0 {
+            // wie eine Tier-Liste: je Stufe ein Abschnitt mit Bild-Raster, Siegquote darunter
+            let mut idx = 0;
+            for tier in (0..meta::TIERS.len()).map(Some).chain(std::iter::once(None)) {
+                let members: Vec<&(i64, String, u32, u32, Option<usize>)> = champs.iter().filter(|c| c.4 == tier).collect();
+                if members.is_empty() {
+                    continue;
+                }
+                let rates: Vec<f32> = members.iter().filter(|c| c.2 > 0).map(|c| c.3 as f32 * 100.0 / c.2 as f32).collect();
+                let (lo, hi) = rates.iter().fold((f32::MAX, f32::MIN), |a, v| (a.0.min(*v), a.1.max(*v)));
+                glass_card(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.horizontal(|ui| {
+                        match tier {
+                            Some(t) => {
+                                ui.label(RichText::new(format!("{}-{}", meta::TIERS[t], tr("Stufe"))).size(20.0).strong().color(super::pages::TIER_COLORS[t]));
+                                if !rates.is_empty() {
+                                    ui.label(rt(format!("({lo:.1}–{hi:.1} % Siegquote)")).size(12.5).color(MUTED));
+                                }
+                            }
+                            None => {
+                                ui.label(rt("Noch ohne Stufe").size(18.0).strong().color(SUB));
+                                ui.label(rt("zu wenige Spiele in diesem Modus").size(12.5).color(MUTED));
+                            }
+                        }
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            ui.label(rt(if members.len() == 1 { "1 Champion".to_string() } else { format!("{} Champions", members.len()) }).size(12.0).color(MUTED));
+                        });
+                    });
+                    ui.add_space(6.0);
+                    let w = ui.available_width();
+                    ui.allocate_ui_with_layout(vec2(w, 0.0), Layout::left_to_right(Align::Min).with_main_wrap(true), |ui| {
+                        ui.set_width(w);
+                        ui.spacing_mut().item_spacing = vec2(6.0, 8.0);
+                        for (k, _, g, wins, t) in members {
+                            if self.champ_cell(ui, *k, *g, *wins, *t, idx) {
+                                open = Some(*k);
+                            }
+                            idx += 1;
+                        }
+                    });
+                });
+                self.drawn.champ_tier_sections += 1;
+                ui.add_space(10.0);
+            }
+        } else {
+            ui.allocate_ui_with_layout(vec2(avail, 0.0), Layout::left_to_right(Align::Min).with_main_wrap(true), |ui| {
+                ui.set_width(avail);
                 ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
-                for (i, c) in recent.iter().enumerate() {
-                    if self.recent_chip(ui, *c, i) {
-                        open = Some(*c);
+                for (i, (k, n, g, w, tier)) in champs.iter().enumerate() {
+                    if self.champ_tile(ui, *k, n, *g, *w, *tier, i) {
+                        open = Some(*k);
                     }
                 }
             });
         }
-        ui.add_space(16.0);
-        ui.allocate_ui_with_layout(vec2(avail, 0.0), Layout::left_to_right(Align::Min).with_main_wrap(true), |ui| {
-            ui.set_width(avail);
-            ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
-            for (i, (k, n, g, w, tier)) in champs.iter().enumerate() {
-                if self.champ_tile(ui, *k, n, *g, *w, *tier, i) {
-                    open = Some(*k);
-                }
-            }
-        });
         if champs.is_empty() {
             ui.vertical_centered(|ui| ui.label(rt("Kein Champion gefunden.").color(MUTED)));
         }
@@ -225,9 +324,6 @@ impl App {
         self.meta.champ_sel = Some(champ);
         let lm = self.meta.champ_list_mode.min(4);
         self.meta.champ_mode = if lm > 0 { Some(lm - 1) } else { None };
-        self.meta.champ_recent.retain(|c| *c != champ);
-        self.meta.champ_recent.insert(0, champ);
-        self.meta.champ_recent.truncate(8);
     }
 
     /// Ein Knopf des Modus-Filters (Glas, gewählter leuchtet in der Akzentfarbe).
@@ -242,32 +338,52 @@ impl App {
             p.rect_stroke(rect, CornerRadius::same(15), Stroke::new(1.2, alpha(ACCENT_LIGHT, (s * 170.0) as u8)), egui::StrokeKind::Inside);
         }
         p.text(rect.center(), Align2::CENTER_CENTER, label, FontId::proportional(12.5), lerp_color(SUB, TEXT, s.max(hv)));
-        self.drawn.champ_pills += 1;
+        if i >= 10 {
+            self.drawn.champ_sorts += 1;
+        } else {
+            self.drawn.champ_pills += 1;
+        }
         resp.clicked() && !sel
     }
 
-    /// Kleiner Glas-Chip eines zuletzt angesehenen Champions.
-    fn recent_chip(&mut self, ui: &mut Ui, champ: i64, idx: usize) -> bool {
+    /// Kompakte Zelle der Stufen-Ansicht: Bild mit Rahmen in der Stufenfarbe, Name, Siegquote.
+    fn champ_cell(&mut self, ui: &mut Ui, champ: i64, games: u32, wins: u32, tier: Option<usize>, idx: usize) -> bool {
         let name = ddragon::champion_name(champ);
-        let tw = ui.painter().layout_no_wrap(name.clone(), FontId::proportional(12.5), TEXT).size().x;
-        let (rect, resp) = ui.allocate_exact_size(vec2(tw + 48.0, 34.0), Sense::click());
-        let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
-        let t = self.appear(ui, ("champrecent", champ), idx as f64 * 0.03, 0.25);
-        let hv = ui.ctx().animate_bool_with_time(resp.id.with("h"), resp.hovered(), 0.12);
-        let r = rect.translate(vec2(0.0, -hv * 1.5));
-        let mut c = ui.new_child(egui::UiBuilder::new().max_rect(r.shrink2(vec2(4.0, 0.0))).layout(Layout::left_to_right(Align::Center)));
-        c.multiply_opacity(t);
-        liquid_glass(c.painter(), r, 17.0, alpha(CARD2, (100.0 + hv * 70.0) as u8), hv, 0.0);
-        c.spacing_mut().item_spacing.x = 7.0;
-        self.champ_icon(&mut c, champ, 26.0);
-        c.label(RichText::new(name).size(12.5).color(TEXT));
-        self.drawn.champ_recent += 1;
+        let wr = if games > 0 { wins as f32 * 100.0 / games as f32 } else { 0.0 };
+        let t = self.appear_late(ui, ("champcell", champ), idx.min(40) as f64 * 0.008, 0.3);
+        let (rect, resp) = ui.allocate_exact_size(vec2(70.0, 98.0), Sense::click());
+        let tip = if games > 0 { format!("{name}\n{wr:.1} % {} · {}", tr("Siegquote"), tr(format!("{games} Spiele"))) } else { format!("{name}\n{}", tr("noch keine Spiele")) };
+        let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tip);
+        let h = ui.ctx().animate_bool_with_time(resp.id.with("h"), resp.hovered(), 0.12);
+        let r = rect.translate(vec2(0.0, (1.0 - t) * 6.0 - h * 2.0));
+        let mut c = ui.new_child(egui::UiBuilder::new().max_rect(r).layout(Layout::top_down(Align::Center)));
+        c.multiply_opacity(if games == 0 { t * 0.5 } else { t });
+        if h > 0.01 {
+            liquid_glass(c.painter(), r, 10.0, alpha(CARD2, (h * 130.0) as u8), h, 0.0);
+        }
+        c.spacing_mut().item_spacing.y = 1.0;
+        c.add_space(5.0);
+        let initials: String = name.chars().filter(|x| x.is_alphabetic()).take(2).collect();
+        let ir = self.icon(&mut c, &format!("champ_{champ}"), ddragon::champion_icon_url(champ), 50.0, &initials);
+        let col = tier.map_or(alpha(MUTED, 90), |x| super::pages::TIER_COLORS[x.min(4)]);
+        c.painter().rect_stroke(ir.rect.expand(1.0), CornerRadius::same(7), Stroke::new(2.0, col), egui::StrokeKind::Outside);
+        c.add_space(3.0);
+        c.add(egui::Label::new(RichText::new(name).size(10.5).color(SUB)).truncate());
+        if games > 0 {
+            c.label(RichText::new(format!("{wr:.1} %")).size(12.0).strong().color(wr_color(wr)));
+        } else {
+            c.label(RichText::new("–").size(12.0).color(MUTED));
+        }
+        if tier.is_some() {
+            self.drawn.champ_tier_tags += 1;
+        }
+        self.drawn.champ_tiles += 1;
         resp.clicked()
     }
 
     #[allow(clippy::too_many_arguments)]
     fn champ_tile(&mut self, ui: &mut Ui, champ: i64, name: &str, games: u32, wins: u32, tier: Option<usize>, idx: usize) -> bool {
-        let t = self.appear(ui, ("champtile", champ), idx.min(30) as f64 * 0.012, 0.3);
+        let t = self.appear_late(ui, ("champtile", champ), idx.min(30) as f64 * 0.012, 0.3);
         let (rect, resp) = ui.allocate_exact_size(vec2(164.0, 52.0), Sense::click());
         let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
         let h = ui.ctx().animate_bool_with_time(resp.id.with("h"), resp.hovered(), 0.12);
@@ -405,6 +521,18 @@ impl App {
             });
         } else {
             let total: f64 = plans[0].styles.iter().map(|o| o.games).sum();
+            // keine Spiele in diesem Modus: sagen, woher der Build stammt
+            let group = meta::MODES[mode].0;
+            if plans[0].data_group != group {
+                self.drawn.champ_borrowed = true;
+                let from = crate::stats::mode_name(&plans[0].data_group);
+                Frame::NONE.fill(alpha(TEAL, 22)).stroke(Stroke::new(1.0, alpha(TEAL, 120))).corner_radius(12).inner_margin(Margin::symmetric(14, 10)).show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.label(rt(format!("Noch keine Spiele mit {} in {} – der Build unten stammt aus {}.", ddragon::champion_name(champ), tr(MODE_SHORT[mode]), from)).size(13.0).strong().color(TEXT));
+                    ui.label(rt("LUMA lädt ab 3.4.1 ganze Spiele aller Modi aus den Verläufen der Spieler, die es sieht. Sobald Spiele in diesem Modus da sind, stehen hier eigene Zahlen und Builds.").size(12.0).color(SUB));
+                });
+                ui.add_space(10.0);
+            }
             section_title(ui, "Meta-Build");
             self.build_card(ui, champ, &plans[0], true, None, 0);
             ui.add_space(14.0);

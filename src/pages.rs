@@ -51,9 +51,12 @@ pub struct MetaUi {
     pub champ_sel: Option<i64>,
     pub champ_mode: Option<usize>,
     pub champ_search: String,
-    /// Champion-Liste: Modus-Filter (0 = alle Modi, sonst Modus + 1) und zuletzt angesehene Champions.
+    /// Champion-Liste: Modus-Filter (0 = alle Modi, sonst Modus + 1).
     pub champ_list_mode: usize,
-    pub champ_recent: Vec<i64>,
+    /// Sortierung der Champion-Liste: 0 Stufe, 1 Siegquote, 2 Spiele, 3 Name.
+    pub champ_sort: usize,
+    /// Modus-Filter schon einmal gesetzt (beim ersten Öffnen: Modus des Spiels bzw. mit den meisten Daten).
+    pub champ_list_init: bool,
     pub champ_counts: Option<((usize, usize), Rc<super::champs::ChampCounts>)>,
     pub champ_plans: Option<((i64, usize, usize, usize), Rc<Vec<builds::ItemPlan>>)>,
     tier_cache: Option<((usize, Option<u8>, usize, usize), Rc<meta::TierList>)>,
@@ -244,7 +247,7 @@ impl App {
     }
 
     fn tier_tile(&mut self, ui: &mut Ui, r: &meta::TierRow, col: Color32, idx: usize) {
-        let t = self.appear(ui, ("tiertile", r.champion, self.meta.tier_mode, self.meta.tier_role), (idx.min(30)) as f64 * 0.012, 0.3);
+        let t = self.appear_late(ui, ("tiertile", r.champion, self.meta.tier_mode, self.meta.tier_role), (idx.min(30)) as f64 * 0.012, 0.3);
         let (rect, resp) = ui.allocate_exact_size(vec2(158.0, 50.0), Sense::click());
         let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
         let sel = self.meta.tier_sel == Some(r.champion);

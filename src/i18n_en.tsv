@@ -655,5 +655,17 @@ Start	Start
 Kern-Build	Core build
 Kompletter Build	Full build
 Alle Modi	All modes
-ZULETZT ANGESEHEN	RECENTLY VIEWED
 Zurück (Esc)	Back (Esc)
+Sortieren:	Sort:
+Name	Name
+Spieler-Spiele je Modus: {}	Player games per mode: {}
+LUMA lädt ganze Spiele (alle Modi) aus den Verläufen der Spieler, die es sieht – du, Mit- und Gegenspieler, gesuchte Spieler. Jedes Spiel bringt die Builds von zehn Spielern.	LUMA loads whole games (all modes) from the histories of the players it sees – you, teammates, opponents, searched players. Each game brings the builds of ten players.
+Noch keine Spiele mit {} in {} – der Build unten stammt aus {}.	No games with {} in {} yet – the build below comes from {}.
+LUMA lädt ab 3.4.1 ganze Spiele aller Modi aus den Verläufen der Spieler, die es sieht. Sobald Spiele in diesem Modus da sind, stehen hier eigene Zahlen und Builds.	From 3.4.1 LUMA loads whole games of every mode from the histories of the players it sees. As soon as there are games in this mode, its own numbers and builds show here.
+Noch ohne Stufe	No tier yet
+zu wenige Spiele in diesem Modus	too few games in this mode
+{} Champions	{} champions
+({}–{} % Siegquote)	({}–{} % win rate)
+gerade eben	just now
+Wird laufend aktualisiert (zuletzt {}) · Spiele der letzten {} Tage	Kept up to date (last {}) · games of the last {} days
+Sammelt gleich neue Spiele …	Collecting new games shortly …

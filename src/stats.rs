@@ -358,6 +358,13 @@ fn parse_rank(q: &Value) -> Option<RankInfo> {
     })
 }
 
+/// Nur die neuesten 20 Spiele eines Spielers (für den Daten-Sammler; ohne Rang und Mastery).
+pub fn recent_games(api: &dyn ClientApi, puuid: &str) -> Vec<GameRow> {
+    api.get_slow(&format!("/lol-match-history/v1/products/lol/{puuid}/matches?begIndex=0&endIndex={}", HISTORY_CHUNK - 1))
+        .map(|h| h["games"]["games"].as_array().into_iter().flatten().filter_map(parse_game).collect())
+        .unwrap_or_default()
+}
+
 /// Alle Daten eines Spielers laden. `name` ist ein Anzeigename als Rückfall.
 pub fn fetch(api: &dyn ClientApi, puuid: &str, name: &str, games: u32) -> Result<PlayerStats, String> {
     let mut st = PlayerStats { puuid: puuid.to_string(), name: name.to_string(), ..Default::default() };
@@ -530,7 +537,13 @@ pub fn fetch_game(api: &dyn ClientApi, game_id: i64) -> Option<GameDetail> {
     for p in parts {
         let s = &p["stats"];
         let i = |k: &str| s.get(k).and_then(|x| x.as_i64()).unwrap_or(0);
-        let team_id = p["teamId"].as_i64().unwrap_or(100);
+        // Arena: 8 Zweier-Teams (playerSubteamId) statt 2 großer Teams; Sieg je Spieler
+        let arena = matches!(g["queueId"].as_i64(), Some(1700) | Some(1710)) || g["gameMode"].as_str() == Some("CHERRY");
+        let sub = p["playerSubteamId"].as_i64().or_else(|| s["playerSubteamId"].as_i64()).filter(|x| *x > 0);
+        let team_id = match (arena, sub) {
+            (true, Some(x)) => 1000 + x,
+            _ => p["teamId"].as_i64().unwrap_or(100),
+        };
         let (puuid, name) = names.get(&p["participantId"].as_i64().unwrap_or(0)).cloned().unwrap_or_default();
         let bp = BoardPlayer {
             puuid,

@@ -86,9 +86,15 @@ pub struct Counters {
     pub auto_picks: u32,
     /// Windows-Meldungen ausgelöst (im Demo-Modus nur gezählt, nicht gezeigt).
     pub notices: u32,
-    /// Ganze Mayhem-Spiele im Hintergrund ausgewertet und die Spieler-Spiele daraus.
+    /// Ganze Spiele im Hintergrund ausgewertet und die Spieler-Spiele daraus.
     pub harvested_games: u32,
     pub harvested_samples: u32,
+    /// Daten-Sammler: Runden, dabei gelesene Spielverläufe, letzte Runde (ms seit 1970),
+    /// wegen Alter entfernte Builds.
+    pub crawl_rounds: u32,
+    pub crawled_players: u32,
+    pub last_crawl_ms: i64,
+    pub pruned: u32,
     pub phases: Vec<String>,
 }
 
@@ -323,6 +329,10 @@ impl Monitor {
         {
             let (h, api, db, shared) = (self.harvest.clone(), self.api.clone(), self.db.clone(), self.shared.clone());
             std::thread::spawn(move || harvest_worker(h, api, db, shared, demo));
+        }
+        {
+            let (h, api, db, shared) = (self.harvest.clone(), self.api.clone(), self.db.clone(), self.shared.clone());
+            std::thread::spawn(move || crawl_worker(h, api, db, shared, demo));
         }
         {
             let db = self.db.clone();
@@ -1231,45 +1241,161 @@ impl Monitor {
     }
 }
 
-/// So viele ganze Spiele lädt LUMA je Start höchstens nach (schont den Client).
-pub const HARVEST_MAX: u32 = 400;
+/// So viele ganze Spiele lädt LUMA je Stunde höchstens nach (schont den Client).
+pub const HARVEST_PER_HOUR: u32 = 240;
+/// Daten-Sammler: so oft schaut LUMA nach neuen Spielen (Sekunden) …
+pub const CRAWL_INTERVAL_S: u64 = 600;
+/// … in den Verläufen von so vielen Spielern je Runde (dein eigener zählt nicht mit).
+pub const CRAWL_PLAYERS: usize = 4;
+/// Höchstens so viele Spieler stehen auf der Merkliste, höchstens so viele Spiele warten.
+const CRAWL_QUEUE_MAX: usize = 300;
+const HARVEST_BACKLOG_MAX: usize = 400;
 /// Pause zwischen zwei nachgeladenen Spielen.
 pub const HARVEST_PAUSE_MS: u64 = 200;
-/// Je Spieler höchstens so viele seiner letzten Mayhem-Spiele.
-pub const HARVEST_PER_PLAYER: usize = 10;
+/// Je Spieler höchstens so viele seiner letzten Spiele (ARAM: Mayhem, ARAM, Arena, Kluft).
+pub const HARVEST_PER_PLAYER: usize = 12;
+
+/// Spiele, deren Builds in die Statistik passen: ARAM: Mayhem, ARAM, Arena und die normalen
+/// Kluft-Warteschlangen (keine Sondermodi wie URF, keine Bot-Spiele).
+pub fn harvestable(queue: i64, mode: &str) -> bool {
+    match builds::mode_group(queue, mode) {
+        "SR" => matches!(queue, 400 | 420 | 430 | 440 | 490),
+        _ => true,
+    }
+}
 
 /// Warteschlange der ganzen Spiele, die für die Statistik nachgeladen werden.
 #[derive(Default)]
 pub struct Harvest {
     queue: WorkQueue<i64>,
     queued: Mutex<HashSet<i64>>,
+    /// Spieler aus ausgewerteten Spielen, deren Verläufe der Sammler noch lesen will.
+    players: Mutex<VecDeque<String>>,
+    known: Mutex<HashSet<String>>,
 }
 
 impl Harvest {
     fn offer(&self, id: i64) {
-        if id > 0 && self.queued.lock().unwrap().insert(id) {
+        if id > 0 && self.queue.len() < HARVEST_BACKLOG_MAX && self.queued.lock().unwrap().insert(id) {
             self.queue.push(id);
+        }
+    }
+
+    /// Einen Spieler für den Sammler vormerken (jeden nur einmal je Start).
+    fn discover(&self, puuid: &str) {
+        if puuid.is_empty() || !self.known.lock().unwrap().insert(puuid.to_string()) {
+            return;
+        }
+        let mut q = self.players.lock().unwrap();
+        q.push_back(puuid.to_string());
+        while q.len() > CRAWL_QUEUE_MAX {
+            q.pop_front();
         }
     }
 }
 
-/// Lädt ganze ARAM: Mayhem-Spiele aus den Verläufen aller gesehenen Spieler nach: jedes bringt
-/// Augmente und Items von zehn Spielern statt einem. So wächst die Augment-Statistik viel
-/// schneller, auch für selten gespielte Champions.
+/// Daten-Sammler (ab 3.4.1): hält die Statistik laufend aktuell. Alle `CRAWL_INTERVAL_S` liest
+/// er über den League-Client den eigenen Verlauf und die Verläufe von `CRAWL_PLAYERS` Spielern
+/// aus schon ausgewerteten Spielen und bietet deren neue ganze Spiele (alle Modi) dem Nachlader
+/// an; jedes ausgewertete Spiel bringt neue Spieler mit. Pausiert in Championauswahl und
+/// Spielstart; entfernt danach Spiele, die zu alt sind. Nur der Client wird gefragt, keine
+/// Webseite.
+fn crawl_worker(h: Arc<Harvest>, api: Arc<RwLock<Api>>, db: Arc<Mutex<ItemDb>>, shared: Arc<Mutex<Shared>>, demo: bool) {
+    let (first, every, pause) = if demo {
+        (Duration::from_millis(300), Duration::from_millis(1500), Duration::from_millis(10))
+    } else {
+        (Duration::from_secs(90), Duration::from_secs(CRAWL_INTERVAL_S), Duration::from_millis(HARVEST_PAUSE_MS * 2))
+    };
+    std::thread::sleep(first);
+    loop {
+        let (phase, connected, me) = {
+            let s = shared.lock().unwrap();
+            (s.phase.clone(), s.connected || s.demo, s.me_puuid.clone())
+        };
+        if connected && !matches!(phase.as_str(), "ChampSelect" | "GameStart") {
+            let mut who: Vec<String> = Vec::new();
+            if !me.is_empty() {
+                who.push(me.clone());
+            }
+            {
+                let mut q = h.players.lock().unwrap();
+                while who.len() < CRAWL_PLAYERS + 1 {
+                    match q.pop_front() {
+                        Some(p) if p != me => who.push(p),
+                        Some(_) => {}
+                        None => break,
+                    }
+                }
+            }
+            let mut read = 0u32;
+            for p in &who {
+                let a = api.read().unwrap().clone();
+                let games = stats::recent_games(a.as_ref(), p);
+                if !games.is_empty() {
+                    read += 1;
+                    let d = db.lock().unwrap();
+                    for g in games.iter().filter(|g| harvestable(g.queue_id, &g.mode) && !g.remake()).take(HARVEST_PER_PLAYER) {
+                        if !d.has_detail(g.game_id) {
+                            h.offer(g.game_id);
+                        }
+                    }
+                }
+                std::thread::sleep(pause);
+            }
+            let pruned = {
+                let mut d = db.lock().unwrap();
+                let n = d.prune(crate::history::now_ms());
+                if n > 0 {
+                    d.save();
+                }
+                n
+            };
+            let mut s = shared.lock().unwrap();
+            s.counters.crawl_rounds += 1;
+            s.counters.crawled_players += read;
+            s.counters.last_crawl_ms = crate::history::now_ms();
+            s.counters.pruned += pruned as u32;
+            if pruned > 0 {
+                s.item_samples = s.item_samples.saturating_sub(pruned);
+            }
+        }
+        std::thread::sleep(every);
+    }
+}
+
+/// Lädt ganze Spiele (ab 3.4.1 aller Modi, vorher nur ARAM: Mayhem) aus den Verläufen aller
+/// gesehenen Spieler nach: jedes bringt Items (und Augmente) von zehn Spielern statt einem. So
+/// wächst die Statistik je Modus viel schneller, auch für selten gespielte Champions.
 fn harvest_worker(h: Arc<Harvest>, api: Arc<RwLock<Api>>, db: Arc<Mutex<ItemDb>>, shared: Arc<Mutex<Shared>>, demo: bool) {
     let mut done = 0u32;
     let mut since_save = 0usize;
+    // höchstens HARVEST_PER_HOUR Spiele je Stunde; darüber wartet der Nachlader (nichts geht verloren)
+    let mut window = Instant::now();
+    let mut in_window = 0u32;
     loop {
         let id = h.queue.pop();
-        if done >= HARVEST_MAX {
-            continue;
-        }
         if db.lock().unwrap().has_detail(id) {
             continue;
         }
+        if window.elapsed() >= Duration::from_secs(3600) {
+            window = Instant::now();
+            in_window = 0;
+        }
+        if in_window >= HARVEST_PER_HOUR && !demo {
+            std::thread::sleep(Duration::from_secs(3600).saturating_sub(window.elapsed()));
+            window = Instant::now();
+            in_window = 0;
+        }
+        in_window += 1;
         let a = api.read().unwrap().clone();
         let Some(d) = stats::fetch_game(a.as_ref(), id) else { continue };
         done += 1;
+        // neue Spieler für den Daten-Sammler
+        for t in &d.teams {
+            for p in &t.players {
+                h.discover(&p.puuid);
+            }
+        }
         let n = {
             let mut db = db.lock().unwrap();
             let n = db.add_detail(&d);
@@ -1319,8 +1445,8 @@ fn stats_worker(jobs: Arc<WorkQueue<Job>>, api: Arc<RwLock<Api>>, shared: Arc<Mu
             for g in &st.games {
                 added |= d.add_game(g);
             }
-            // ganze Mayhem-Spiele dieses Spielers zum Nachladen anbieten
-            for g in st.games.iter().filter(|g| builds::mode_group(g.queue_id, &g.mode) == "KIWI" && !g.remake()).take(HARVEST_PER_PLAYER) {
+            // ganze Spiele dieses Spielers (alle passenden Modi) zum Nachladen anbieten
+            for g in st.games.iter().filter(|g| harvestable(g.queue_id, &g.mode) && !g.remake()).take(HARVEST_PER_PLAYER) {
                 if !d.has_detail(g.game_id) {
                     harvest.offer(g.game_id);
                 }

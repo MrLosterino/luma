@@ -21,6 +21,11 @@ impl<T> WorkQueue<T> {
         self.cv.notify_one();
     }
 
+    /// Wie viele Aufgaben warten.
+    pub fn len(&self) -> usize {
+        self.q.lock().unwrap().len()
+    }
+
     /// Nächste Aufgabe; wartet, bis eine da ist.
     pub fn pop(&self) -> T {
         let mut g = self.q.lock().unwrap();

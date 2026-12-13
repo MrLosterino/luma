@@ -308,10 +308,16 @@ fn self_test(out: &PathBuf) -> bool {
     let (up_ok, up_detail) = update::self_check(&std::env::temp_dir().join("luma-update-selftest"));
     // Windows-Meldungen: „Spiel gefunden“ und „Build gesetzt“ ausgelöst (Demo: nur gezählt)
     // ganze Mayhem-Spiele der Mitspieler nachgeladen (alle zehn Spieler mit Augmenten)
-    let act_ok = c.harvested_games >= 1 && c.harvested_samples >= 1 && c.accepted >= 1 && c.rune_pages >= 1 && c.spells >= 1 && c.item_builds >= 1 && pb_ok && up_ok && c.notices >= 2;
+    // ab 3.4.1: ganze Spiele aller Modi (Kluft, ARAM, Arena kommen dazu)
+    let per_mode: Vec<usize> = {
+        let db = s.db.lock().unwrap();
+        ["SR", "ARAM", "KIWI", "ARENA"].iter().map(|g| db.samples.iter().filter(|x| x.g == *g).count()).collect()
+    };
+    // Daten-Sammler: mindestens eine Runde mit gelesenen Verläufen
+    let act_ok = c.crawl_rounds >= 1 && c.crawled_players >= 1 && per_mode.iter().all(|n| *n > 0) && c.harvested_games >= 1 && c.harvested_samples >= 1 && c.accepted >= 1 && c.rune_pages >= 1 && c.spells >= 1 && c.item_builds >= 1 && pb_ok && up_ok && c.notices >= 2;
     let act_detail = format!(
-        "ganze Mayhem-Spiele ausgewertet {} (+{} Spieler-Builds); angenommen {}, Runenseiten {}, Zauber {}, Item-Builds {}, Statistiken {}, Windows-Meldungen {}; {}; Update: {}",
-        c.harvested_games, c.harvested_samples, c.accepted, c.rune_pages, c.spells, c.item_builds, c.stats_loaded, c.notices, pb_detail, up_detail
+        "ganze Spiele ausgewertet {} (+{} Spieler-Builds), Builds je Modus (Kluft, ARAM, Mayhem, Arena) {:?}, Daten-Sammler: Runden {}, gelesene Verläufe {}; angenommen {}, Runenseiten {}, Zauber {}, Item-Builds {}, Statistiken {}, Windows-Meldungen {}; {}; Update: {}",
+        c.harvested_games, c.harvested_samples, per_mode, c.crawl_rounds, c.crawled_players, c.accepted, c.rune_pages, c.spells, c.item_builds, c.stats_loaded, c.notices, pb_detail, up_detail
     );
 
     // hud: die Oberfläche einmal ohne Fenster zeichnen und zählen, was sichtbar ist
@@ -694,6 +700,7 @@ fn self_test(out: &PathBuf) -> bool {
     // mit mehreren Build-Stilen in ARAM: Mayhem → 4 Modus-Reiter, Meta- und Off-Meta-Builds.
     let home_tiles = app.drawn.champ_tiles;
     let home_pills = app.drawn.champ_pills;
+    let (home_sorts, sorted, sections) = (app.drawn.champ_sorts, app.drawn.champ_sorted, app.drawn.champ_tier_sections);
     // Modus-Filter ARAM: Mayhem: Kacheln tragen die Stufe
     app.meta.champ_list_mode = 3;
     for _ in 0..2 {
@@ -710,7 +717,28 @@ fn self_test(out: &PathBuf) -> bool {
         ids.into_iter().find(|c| db.recommend(*c, "KIWI").styles.len() >= 2)
     };
     let mut champ_view = (0usize, false, 0usize);
-    let mut recent_row = 0usize;
+    // Arena-Seite eines Champions ohne Arena-Spiele: Hinweis, aus welchem Modus der Build stammt
+    let borrowed = {
+        let db = shared.lock().unwrap().db.clone();
+        let none = {
+            let db = db.lock().unwrap();
+            let have: std::collections::HashSet<i64> = db.samples.iter().filter(|x| x.g == "ARENA").map(|x| x.c).collect();
+            db.samples.iter().filter(|x| x.g == "KIWI" && !have.contains(&x.c)).map(|x| x.c).next()
+        };
+        match none {
+            Some(c) => {
+                app.meta.champ_sel = Some(c);
+                app.meta.champ_mode = Some(3);
+                for _ in 0..2 {
+                    ctx.run_ui(raw(), |ui| app.draw(ui)).textures_delta.clear();
+                }
+                app.meta.champ_sel = None;
+                app.meta.champ_mode = None;
+                app.drawn.champ_borrowed
+            }
+            None => false,
+        }
+    };
     if let Some(c) = multi {
         app.open_champ(c);
         app.meta.champ_mode = Some(2);
@@ -720,14 +748,8 @@ fn self_test(out: &PathBuf) -> bool {
         champ_view = (app.drawn.champ_modes, app.drawn.champ_meta, app.drawn.champ_offmeta);
         app.meta.champ_sel = None;
         app.meta.champ_mode = None;
-        // zurück in der Liste: „Zuletzt angesehen“ zeigt ihn
-        for _ in 0..2 {
-            ctx.run_ui(raw(), |ui| app.draw(ui)).textures_delta.clear();
-        }
-        recent_row = app.drawn.champ_recent;
-        app.meta.champ_recent.clear();
     }
-    let champs_ok = home_tiles >= 50 && home_pills == 5 && filter_tags >= 10 && recent_row >= 1 && champ_view.0 == 4 && champ_view.1 && champ_view.2 >= 1;
+    let champs_ok = home_tiles >= 50 && home_pills == 5 && home_sorts == 4 && sorted && sections >= 2 && borrowed && filter_tags >= 10 && champ_view.0 == 4 && champ_view.1 && champ_view.2 >= 1;
     app.page = ui::Page::Live;
     let load = |a: &std::sync::atomic::AtomicU32| a.load(std::sync::atomic::Ordering::Relaxed);
     let (a0, g0) = (load(&ui::AURORA_DRAWS), load(&ui::GLASS_BUTTONS));
@@ -761,10 +783,10 @@ fn self_test(out: &PathBuf) -> bool {
     }
     let hud_ok = update_card && check_rows == checks::POINTS.len() && sizes_ok && en_ok && live.overview && live.overview_first && calm_ok && nav_ok && live.status_bar && live.player_rows >= 10 && live.rows_with_stats >= 10 && detail && search_ok && profile_ok && meta_ok && decor_ok && toasts_ok && party_ok && known_rows >= 3 && idle_ok && styles_ok && style_cmd_ok && design_ok && champs_ok;
     let hud_detail = format!(
-        "Statusleiste {}, Spielerzeilen {}, davon mit Statistik {}, Build-Karte {}, eingebettete Detailansicht {}, Suchseite (mittig, Spieler-Karten) {:?}, nach „Neue Suche“ {}, Spielersuche gefunden {}, Anzeigetafel-Zeilen {}, anklickbare Spielernamen {}; Profil: Heute-Karte {}, Abschnitte {}, Spielkarten {}, Champion-Karten {}, LP-Diagramm {}, eigene Spiele {}, LP-Punkte {}, ganze Spiele geladen {}; Aktualisieren: Seite blieb stehen {}, Spielkarten währenddessen mind. {}, fertig {}; Meta-Seiten gezeichnet {}, Tier-Liste Champions {}, Augment-Karten {}, TFT-Items {}, News-Blöcke {}, Pick-&-Ban-Listen {}; ruhig (eingeschwungen/nach Pause/nach neuen Daten) Live {:?}, Profil {:?}, Tier {:?}; Seitenleiste (Einträge, eingeklappt) normal {:?}, auf Meta-Seite {:?}, eingeklappt {:?}; Übersicht (gezeichnet, vor den Spielern, Items, Spielerzeilen) bei 1520×940 {:?}, 1360×820 {:?}, 980×620 {:?}; Englisch: Spielerzeilen {}, Übersetzung {}; Selbstprüfung Zeilen {}; Update-Karte {}; Zier-Neuzeichnen im Hintergrund/aktiv {:?}; Kurzmeldungen sichtbar {} / nach 6 s {}; Partys: markierte Zeilen {}, Spieler {}, Gruppen {}; Letztes Spiel {}, Form {}, „Kennst du schon“-Zeilen {}; Symbole Seitenleiste {:?}, Werte-Symbole {}; Startseite (Profilkopf, Letztes Spiel, Heute, Spielkarten) {:?}; Build-Stile: {}; {}; Design (Bento-Kacheln, Aurora, Glas-Knöpfe, Lichtringe) {:?}; Champion-Seite: Kacheln {}, Modus-Filter {}, Stufen im Filter {}, zuletzt angesehen {}, {} mit (Modus-Reiter, Meta-Build, Off-Meta-Builds) {:?}; Bildzeit ms: {}",
+        "Statusleiste {}, Spielerzeilen {}, davon mit Statistik {}, Build-Karte {}, eingebettete Detailansicht {}, Suchseite (mittig, Spieler-Karten) {:?}, nach „Neue Suche“ {}, Spielersuche gefunden {}, Anzeigetafel-Zeilen {}, anklickbare Spielernamen {}; Profil: Heute-Karte {}, Abschnitte {}, Spielkarten {}, Champion-Karten {}, LP-Diagramm {}, eigene Spiele {}, LP-Punkte {}, ganze Spiele geladen {}; Aktualisieren: Seite blieb stehen {}, Spielkarten währenddessen mind. {}, fertig {}; Meta-Seiten gezeichnet {}, Tier-Liste Champions {}, Augment-Karten {}, TFT-Items {}, News-Blöcke {}, Pick-&-Ban-Listen {}; ruhig (eingeschwungen/nach Pause/nach neuen Daten) Live {:?}, Profil {:?}, Tier {:?}; Seitenleiste (Einträge, eingeklappt) normal {:?}, auf Meta-Seite {:?}, eingeklappt {:?}; Übersicht (gezeichnet, vor den Spielern, Items, Spielerzeilen) bei 1520×940 {:?}, 1360×820 {:?}, 980×620 {:?}; Englisch: Spielerzeilen {}, Übersetzung {}; Selbstprüfung Zeilen {}; Update-Karte {}; Zier-Neuzeichnen im Hintergrund/aktiv {:?}; Kurzmeldungen sichtbar {} / nach 6 s {}; Partys: markierte Zeilen {}, Spieler {}, Gruppen {}; Letztes Spiel {}, Form {}, „Kennst du schon“-Zeilen {}; Symbole Seitenleiste {:?}, Werte-Symbole {}; Startseite (Profilkopf, Letztes Spiel, Heute, Spielkarten) {:?}; Build-Stile: {}; {}; Design (Bento-Kacheln, Aurora, Glas-Knöpfe, Lichtringe) {:?}; Champion-Seite: Kacheln {}, Modus-Filter {}, Sortierknöpfe {}, nach Stufe sortiert {} in {} Stufen-Abschnitten, Hinweis „Build aus anderem Modus“ {}, Stufen im Filter {}, {} mit (Modus-Reiter, Meta-Build, Off-Meta-Builds) {:?}; Bildzeit ms: {}",
         live.status_bar, live.player_rows, live.rows_with_stats, live.build_card, detail, search_home, search_back, found.is_some(), board_rows, links,
         prof[0].today_card, prof[0].profile_sections, prof[0].match_cards, prof[1].pool_cards, prof[2].lp_chart, my_games, lp_points, details, kept, if min_cards == usize::MAX { 0 } else { min_cards }, refreshed,
-        meta.iter().filter(|d| d.meta_page).count(), meta[0].tier_rows, meta[1].augment_cards, meta[2].tft_items, meta[3].news_blocks, meta[4].pickban_lists, calm[0], calm[1], calm[2], nav[0], nav[1], nav[2], sizes[0], sizes[1], sizes[2], en_rows, en_ok, check_rows, update_card, decor, toasts, toasts_after, live.party_rows, parties.len(), party_colors.len(), prof[0].last_game_card, prof[0].form_section, known_rows, nav_icons, prof[0].stat_icons, idle, styles_detail, style_cmd_detail, design, home_tiles, home_pills, filter_tags, recent_row, multi.map(ddragon::champion_name).unwrap_or_default(), champ_view, frame_ms.join(", ")
+        meta.iter().filter(|d| d.meta_page).count(), meta[0].tier_rows, meta[1].augment_cards, meta[2].tft_items, meta[3].news_blocks, meta[4].pickban_lists, calm[0], calm[1], calm[2], nav[0], nav[1], nav[2], sizes[0], sizes[1], sizes[2], en_rows, en_ok, check_rows, update_card, decor, toasts, toasts_after, live.party_rows, parties.len(), party_colors.len(), prof[0].last_game_card, prof[0].form_section, known_rows, nav_icons, prof[0].stat_icons, idle, styles_detail, style_cmd_detail, design, home_tiles, home_pills, home_sorts, sorted, sections, borrowed, filter_tags, multi.map(ddragon::champion_name).unwrap_or_default(), champ_view, frame_ms.join(", ")
     );
 
     let report = json!({
