@@ -266,7 +266,7 @@ impl App {
     }
 
     /// Stil merken (je Champion) und dem Hintergrund-Teil sagen, damit er die Items neu setzt.
-    fn choose_style(&mut self, champ: i64, style: Option<String>) {
+    pub(super) fn choose_style(&mut self, champ: i64, style: Option<String>) {
         match &style {
             Some(k) => {
                 self.settings.build_styles.insert(champ.to_string(), k.clone());

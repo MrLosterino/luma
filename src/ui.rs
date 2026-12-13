@@ -29,6 +29,8 @@ mod profile;
 mod pages;
 #[path = "overview.rs"]
 mod overview;
+#[path = "champs.rs"]
+mod champs;
 #[path = "extras.rs"]
 mod extras;
 #[path = "glyphs.rs"]
@@ -132,6 +134,16 @@ pub struct DrawStats {
     pub standard_row: bool,
     /// Kacheln im Bento-Raster auf „Runen & Items“.
     pub bento_tiles: usize,
+    /// Champion-Seite: gezeichnet, Champion-Kacheln, Modus-Reiter, Meta-Build, Off-Meta-Builds.
+    pub champ_page: bool,
+    pub champ_tiles: usize,
+    pub champ_modes: usize,
+    pub champ_meta: bool,
+    pub champ_offmeta: usize,
+    /// Champion-Liste: Modus-Filter-Knöpfe, Kacheln mit Stufen-Plakette, „Zuletzt angesehen“.
+    pub champ_pills: usize,
+    pub champ_tier_tags: usize,
+    pub champ_recent: usize,
     /// Startansicht der Suche (Suchfeld mittig), ihre Verlaufs-Chips und Spieler-Karten.
     pub search_home: bool,
     pub search_chips: usize,
@@ -871,6 +883,13 @@ impl App {
                 if p == Page::TierList {
                     self.meta.tier_mode = std::env::var("LUMA_SHOT_TAB").ok().and_then(|t| t.parse().ok()).unwrap_or(0);
                 }
+                if p == Page::Build && std::env::var("LUMA_SHOT_SEL").is_err() {
+                    // Champion-Liste: Modus-Filter aus LUMA_SHOT_TAB, „Zuletzt angesehen“ aus dem Demo-Team
+                    self.meta.champ_list_mode = std::env::var("LUMA_SHOT_TAB").ok().and_then(|t| t.parse().ok()).unwrap_or(0).min(4);
+                    if self.meta.champ_recent.is_empty() {
+                        self.meta.champ_recent = s.team.iter().map(|t| t.champion).filter(|c| *c > 0).take(5).collect();
+                    }
+                }
                 if p == Page::Tft {
                     self.meta.tft_tab = std::env::var("LUMA_SHOT_TAB").ok().and_then(|t| t.parse().ok()).unwrap_or(0);
                 }
@@ -884,6 +903,13 @@ impl App {
                 if let Some(shot) = self.screenshot.as_mut() {
                     shot.ready_at = None;
                     shot.frames = 0;
+                }
+            }
+            if self.page == Page::Build && self.meta.champ_sel.is_none() && std::env::var("LUMA_SHOT_SEL").is_ok() {
+                let pick = std::env::var("LUMA_SHOT_SEL").ok().and_then(|v| v.parse::<i64>().ok()).filter(|c| *c > 0);
+                if let Some(c) = pick.or_else(|| s.team.iter().find(|t| t.is_me).map(|t| t.champion)) {
+                    self.open_champ(c);
+                    self.meta.champ_mode = std::env::var("LUMA_SHOT_TAB").ok().and_then(|t| t.parse().ok());
                 }
             }
             if self.page == Page::TierList && self.meta.tier_sel.is_none() && std::env::var("LUMA_SHOT_SEL").is_ok() {
@@ -969,7 +995,7 @@ impl App {
             (Page::Live, Icon::Live, "Live"),
             (Page::Search, Icon::Search, "Spieler suchen"),
             (Page::Profile, Icon::Profile, "Mein Profil"),
-            (Page::Build, Icon::Build, "Runen & Items"),
+            (Page::Build, Icon::Build, "Champions"),
             (Page::PickBan, Icon::PickBan, "Pick & Ban"),
         ];
         let meta: [(Page, Icon, &str); 4] = [
@@ -1985,19 +2011,9 @@ impl App {
         self.player_detail(ui, s, &p, &n, false);
     }
 
+    /// Früher „Runen & Items“ (im Spiel dasselbe wie „Live“), jetzt die Champion-Builds.
     fn page_build(&mut self, ui: &mut Ui, s: &Shared) {
-        section_title(ui, "Runen & Items");
-        self.game_overview(ui, s);
-        ui.add_space(12.0);
-        section_title(ui, "So entsteht dein Build");
-        self.bento(ui, s);
-        ui.add_space(8.0);
-        if !self.settings.community_url.is_empty() {
-            ui.label(rt("• ARAM: Mayhem: zusätzlich die Statistik deines Community-Servers (nur lesen).").size(12.5).color(SUB));
-        }
-        if let Some(d) = &s.league_dir {
-            ui.label(rt(format!("League-Ordner: {d}")).size(11.5).color(MUTED));
-        }
+        self.page_champs(ui, s);
     }
 
     /// Bento-Raster (nach der Vorlage „Features 8“): woher Runen und Items kommen, als

@@ -47,6 +47,15 @@ pub struct MetaUi {
     tier_role: Option<u8>,
     tier_search: String,
     pub tier_sel: Option<i64>,
+    /// Champion-Seite: gewählter Champion und Modus, Suchtext, zwischengespeicherte Zahlen.
+    pub champ_sel: Option<i64>,
+    pub champ_mode: Option<usize>,
+    pub champ_search: String,
+    /// Champion-Liste: Modus-Filter (0 = alle Modi, sonst Modus + 1) und zuletzt angesehene Champions.
+    pub champ_list_mode: usize,
+    pub champ_recent: Vec<i64>,
+    pub champ_counts: Option<((usize, usize), Rc<super::champs::ChampCounts>)>,
+    pub champ_plans: Option<((i64, usize, usize, usize), Rc<Vec<builds::ItemPlan>>)>,
     tier_cache: Option<((usize, Option<u8>, usize, usize), Rc<meta::TierList>)>,
     pub aug_champ: Option<i64>,
     aug_search: String,

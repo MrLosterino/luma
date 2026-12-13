@@ -1583,6 +1583,73 @@
       "value": 8,
       "unit": "names",
       "source": "ui.rs remember_search truncate(8) (existing)"
+    },
+    {
+      "name": "champion page players per game for pick rate",
+      "group": "champions",
+      "value": 10,
+      "unit": "players",
+      "estimated": true
+    },
+    {
+      "name": "off-meta build min games",
+      "group": "champions",
+      "value": 3,
+      "unit": "games",
+      "source": "builds.rs MIN_STYLE_GAMES (existing)"
+    },
+    {
+      "name": "off-meta build min share",
+      "group": "champions",
+      "value": 8,
+      "unit": "%",
+      "source": "builds.rs MIN_STYLE_SHARE (existing)"
+    },
+    {
+      "name": "full build items",
+      "group": "champions",
+      "value": 6,
+      "unit": "items",
+      "source": "League item slots"
+    },
+    {
+      "name": "champion page augments shown",
+      "group": "champions",
+      "value": 8,
+      "unit": "augments",
+      "estimated": true
+    },
+    {
+      "name": "champion page layout source",
+      "group": "champions",
+      "value": "metasrc champion build page (functions only, page not opened)",
+      "source": "person's message with the metasrc link"
+    },
+    {
+      "name": "champion list mode filters",
+      "group": "champions",
+      "value": 5,
+      "unit": "buttons",
+      "source": "champs.rs champ_home (Alle Modi + 4 modes of meta::MODES)"
+    },
+    {
+      "name": "champion list recently viewed kept",
+      "group": "champions",
+      "value": 8,
+      "unit": "champions",
+      "estimated": true
+    },
+    {
+      "name": "champion list recently viewed saved to disk",
+      "group": "champions",
+      "value": false,
+      "source": "champs.rs open_champ (MetaUi only)"
+    },
+    {
+      "name": "champion page back key",
+      "group": "champions",
+      "value": "Esc",
+      "source": "champs.rs champ_detail"
     }
   ]
 }
