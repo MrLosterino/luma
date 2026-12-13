@@ -1440,6 +1440,121 @@
       "value": 14,
       "unit": "px",
       "estimated": true
+    },
+    {
+      "name": "aurora drift speed",
+      "group": "look",
+      "value": 18,
+      "unit": "px/s",
+      "estimated": true
+    },
+    {
+      "name": "aurora max cover",
+      "group": "look",
+      "value": 44,
+      "unit": "of 255",
+      "estimated": true
+    },
+    {
+      "name": "aurora band tilt",
+      "group": "look",
+      "value": 10,
+      "unit": "degrees",
+      "estimated": true
+    },
+    {
+      "name": "aurora mask end",
+      "group": "look",
+      "value": 60,
+      "unit": "% of window diagonal",
+      "estimated": true
+    },
+    {
+      "name": "aurora source",
+      "group": "look",
+      "value": "21st.dev manuarora700 aurora-background (idea only, page not rendered)",
+      "source": "person's message with the template link"
+    },
+    {
+      "name": "hero light rings",
+      "group": "look",
+      "value": 5,
+      "unit": "rings",
+      "estimated": true
+    },
+    {
+      "name": "hero ring round time live",
+      "group": "look",
+      "value": 3.1,
+      "unit": "s",
+      "estimated": true
+    },
+    {
+      "name": "hero ring round time calm",
+      "group": "look",
+      "value": 8.3,
+      "unit": "s",
+      "estimated": true
+    },
+    {
+      "name": "hero rings source",
+      "group": "look",
+      "value": "21st.dev designali-in shader-animation (idea only, page not rendered)",
+      "source": "person's message with the template link"
+    },
+    {
+      "name": "bento three columns from width",
+      "group": "look",
+      "value": 720,
+      "unit": "px",
+      "estimated": true
+    },
+    {
+      "name": "bento tile height",
+      "group": "look",
+      "value": 172,
+      "unit": "px",
+      "estimated": true
+    },
+    {
+      "name": "bento tiles",
+      "group": "look",
+      "value": 5,
+      "unit": "tiles",
+      "source": "ui.rs bento (this build)"
+    },
+    {
+      "name": "bento source",
+      "group": "look",
+      "value": "21st.dev meschacirung features-8 (idea only, page not rendered)",
+      "source": "person's message with the template link"
+    },
+    {
+      "name": "glass button fill cover",
+      "group": "look",
+      "value": 64,
+      "unit": "of 255",
+      "estimated": true
+    },
+    {
+      "name": "glass button fill cover hovered",
+      "group": "look",
+      "value": 104,
+      "unit": "of 255",
+      "estimated": true
+    },
+    {
+      "name": "glass button press shrink",
+      "group": "look",
+      "value": 3,
+      "unit": "%",
+      "estimated": true
+    },
+    {
+      "name": "glass button source",
+      "group": "look",
+      "value": "21st.dev designali-in liquid-glass-button (idea only, page not rendered)",
+      "source": "person's message with the template link"
     }
   ]
 }

@@ -299,7 +299,7 @@ impl App {
                         if ui.add(egui::Button::new(rt("✕").size(14.0).color(SUB)).fill(CARD2)).on_hover_text(tr("Schließen")).clicked() {
                             close = true;
                         }
-                        if augs.is_some() && ui.add(egui::Button::new(rt("Alle Augmente ›").size(12.5).color(ACCENT_LIGHT)).fill(CARD2)).clicked() {
+                        if augs.is_some() && glass_button(ui, rt("Alle Augmente ›").size(12.5).color(ACCENT_LIGHT), MUTED).clicked() {
                             to_aug = true;
                         }
                     });

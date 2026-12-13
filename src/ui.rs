@@ -130,6 +130,8 @@ pub struct DrawStats {
     /// Wählbare Build-Stile (Chips) und ob der Standard-Kern bei anderem Stil mit gezeigt wird.
     pub style_chips: usize,
     pub standard_row: bool,
+    /// Kacheln im Bento-Raster auf „Runen & Items“.
+    pub bento_tiles: usize,
     pub overview_augments: usize,
     /// Davon nur von ähnlichen Champions bekannt.
     pub similar_augments: usize,
@@ -1231,7 +1233,7 @@ impl App {
         if let Some(StatsState::Ready(p)) = s.stats.get(&s.me_puuid).cloned() {
             self.profile_header(ui, s, &p, true);
             ui.add_space(8.0);
-            let r = ui.add(egui::Label::new(rt("Spiele, Form und Statistik auf „Mein Profil“ ›").size(12.5).color(ACCENT_LIGHT)).sense(Sense::click()));
+            let r = glass_button(ui, rt("Spiele, Form und Statistik auf „Mein Profil“ ›").size(12.5).color(TEXT), ACCENT);
             if r.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                 self.page = Page::Profile;
             }
@@ -1832,26 +1834,151 @@ impl App {
         section_title(ui, "Runen & Items");
         self.game_overview(ui, s);
         ui.add_space(12.0);
-        glass_card(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.label(rt("So entsteht dein Build").size(15.0).strong().color(TEXT));
-            ui.add_space(4.0);
-            for line in [
-                "Runen & Zauber: Riots eigene Empfehlung für Champion, Rolle und Karte – direkt aus dem Client, immer zum aktuellen Patch.".to_string(),
-                format!("Items: aus echten Spielen berechnet – {} Builds gespeichert (deine Spiele, die letzten Spiele aller Mitspieler und deine LUMA-Daten).", s.item_samples),
-                "Kern-Build = die beliebtesten fertigen Items in Kaufreihenfolge, dazu Stiefel und 3 situative Items (Siegquote als Feinjustierung).".into(),
-                "Gesetzt wird, sobald dein Champion feststeht (nicht beim Hovern). Andere Runenseiten und Item-Sets bleiben unberührt.".into(),
-            ] {
-                ui.label(rt(format!("• {}", crate::i18n::tr(&line))).size(13.0).color(SUB));
+        section_title(ui, "So entsteht dein Build");
+        self.bento(ui, s);
+        ui.add_space(8.0);
+        if !self.settings.community_url.is_empty() {
+            ui.label(rt("• ARAM: Mayhem: zusätzlich die Statistik deines Community-Servers (nur lesen).").size(12.5).color(SUB));
+        }
+        if let Some(d) = &s.league_dir {
+            ui.label(rt(format!("League-Ordner: {d}")).size(11.5).color(MUTED));
+        }
+    }
+
+    /// Bento-Raster (nach der Vorlage „Features 8“): woher Runen und Items kommen, als
+    /// Glas-Kacheln mit Symbol, großer Zahl, Titel, kurzer Erklärung und kleinem Bild;
+    /// breit 3 Spalten (die erste Kachel doppelt breit), sonst 2.
+    fn bento(&mut self, ui: &mut Ui, s: &Shared) {
+        let mut groups = [0usize; 4];
+        for x in &s.db.lock().unwrap().samples {
+            groups[match x.g.as_str() {
+                "KIWI" => 0,
+                "ARAM" => 1,
+                "ARENA" => 3,
+                _ => 2,
+            }] += 1;
+        }
+        let c = &s.counters;
+        // (Spalten, Symbol, Farbe, Zahl, Einheit, Titel, Text, Bild)
+        let tiles: [(usize, Icon, Color32, Option<u32>, &str, &str, &str, u8); 5] = [
+            (2, Icon::Build, ACCENT_LIGHT, Some(s.item_samples as u32), "Builds", "Items aus echten Spielen", "Deine Spiele, die letzten Spiele aller Mitspieler und ganze Mayhem-Spiele. Kern in Kaufreihenfolge, dazu Stiefel und 3 situative Items.", 0),
+            (1, Icon::Tier, TEAL, Some(c.rune_pages), "Seiten gesetzt", "Runen & Zauber", "Riots eigene Empfehlung für Champion, Rolle und Karte – immer zum aktuellen Patch.", 1),
+            (1, Icon::Sword, GOLD, None, "", "Build-Stile", "Der Standard bleibt sichtbar; einen anderen Stil wählst du je Champion per Klick.", 2),
+            (1, Icon::Augment, Color32::from_rgb(0xc4, 0x9b, 0xff), Some(c.harvested_games), "ganze Mayhem-Spiele", "Augmente", "Alle zehn Spieler je Spiel; seltene Champions ergänzt durch ähnliche (≈).", 3),
+            (1, Icon::Bolt, GOOD, Some(c.item_builds), "Item-Sets", "Automatisch gesetzt", "Sobald dein Champion feststeht. Andere Runenseiten und Item-Sets bleiben unberührt.", 4),
+        ];
+        let w = ui.available_width();
+        let cols = if w >= BENTO_WIDE { 3 } else { 2 };
+        let gap = 12.0;
+        let cw = (w - gap * (cols as f32 - 1.0)) / cols as f32;
+        let th = 172.0;
+        // Plätze: von links nach rechts, neue Zeile, wenn die Kachel nicht mehr passt
+        let mut places = Vec::new();
+        let (mut col, mut row) = (0usize, 0usize);
+        for t in &tiles {
+            if col + t.0 > cols {
+                col = 0;
+                row += 1;
             }
-            if !self.settings.community_url.is_empty() {
-                ui.label(rt("• ARAM: Mayhem: zusätzlich die Statistik deines Community-Servers (nur lesen).").size(13.0).color(SUB));
+            places.push((col, row));
+            col += t.0;
+        }
+        let rows = row + 1;
+        let (area, _) = ui.allocate_exact_size(vec2(w, rows as f32 * th + (rows as f32 - 1.0) * gap), Sense::hover());
+        for (i, (t, &(cx, cy))) in tiles.iter().zip(&places).enumerate() {
+            let (span, icon, col, value, unit, title, text, pic) = *t;
+            let a = self.appear(ui, ("bento", i), i as f64 * 0.05, 0.3);
+            let base = Rect::from_min_size(
+                pos2(area.left() + cx as f32 * (cw + gap), area.top() + cy as f32 * (th + gap)),
+                vec2(span as f32 * cw + (span as f32 - 1.0) * gap, th),
+            );
+            let hv = ui.ctx().animate_bool_with_time(ui.id().with(("bento_h", i)), ui.rect_contains_pointer(base), 0.15);
+            let rect = base.translate(vec2(0.0, (1.0 - a) * 10.0 - hv * 2.0));
+            let shown = value.map(|v| self.count(ui, ("bento_n", i), v as f32).round() as u32);
+            self.drawn.bento_tiles += 1;
+            let mut p = ui.painter().clone();
+            p.multiply_opacity(a);
+            p.add(egui::Shadow { offset: [0, 10], blur: 30, spread: 0, color: Color32::from_black_alpha(80) }.as_shape(rect, CornerRadius::same(16)));
+            p.rect_filled(rect, CornerRadius::same(16), GLASS_FILL);
+            p.rect_stroke(rect, CornerRadius::same(16), Stroke::new(1.0, lerp_color(Color32::from_white_alpha(GLASS_EDGE_ALPHA), alpha(col, 90), hv)), egui::StrokeKind::Inside);
+            glass_light(&p, rect, 16.0);
+            let p = p.with_clip_rect(rect.shrink(1.0));
+            // Symbol im abgerundeten Glasquadrat
+            let sq = Rect::from_min_size(rect.left_top() + vec2(16.0, 16.0), vec2(34.0, 34.0));
+            liquid_glass(&p, sq, 10.0, alpha(col, 46), hv, 0.0);
+            glyphs::draw(&p, sq.center(), 17.0, icon, col, hv);
+            // große Zahl mit Einheit, bei den Stilen kleine Chips
+            let y = rect.top() + 62.0;
+            if let Some(n) = shown {
+                let g = p.layout_no_wrap(n.to_string(), FontId::proportional(26.0), TEXT);
+                let gw = g.size().x;
+                p.galley(pos2(rect.left() + 16.0, y), g, TEXT);
+                p.text(pos2(rect.left() + 22.0 + gw, y + 22.0), egui::Align2::LEFT_BOTTOM, tr(unit), FontId::proportional(12.5), MUTED);
+            } else {
+                let mut x = rect.left() + 16.0;
+                for (k, st) in [crate::builds::BuildStyle::Ap, crate::builds::BuildStyle::Ad, crate::builds::BuildStyle::Crit, crate::builds::BuildStyle::OnHit, crate::builds::BuildStyle::Tank].iter().enumerate() {
+                    let g = p.layout_no_wrap(tr(st.label()), FontId::proportional(12.0), if k == 0 { TEXT } else { SUB });
+                    let chip = Rect::from_min_size(pos2(x, y + 2.0), vec2(g.size().x + 16.0, 24.0));
+                    if chip.right() > rect.right() - 12.0 {
+                        break;
+                    }
+                    liquid_glass(&p, chip, 12.0, alpha(if k == 0 { ACCENT } else { MUTED }, if k == 0 { 120 } else { 40 }), 0.0, 0.0);
+                    p.galley(chip.center() - g.size() / 2.0, g, TEXT);
+                    x = chip.right() + 6.0;
+                }
             }
-            if let Some(d) = &s.league_dir {
-                ui.add_space(4.0);
-                ui.label(rt(format!("League-Ordner: {d}")).size(11.5).color(MUTED));
+            p.text(pos2(rect.left() + 16.0, rect.top() + 100.0), egui::Align2::LEFT_TOP, tr(title), FontId::proportional(14.5), TEXT);
+            let g = p.layout(tr(text), FontId::proportional(12.0), SUB, rect.width() - 32.0);
+            p.galley(pos2(rect.left() + 16.0, rect.top() + 122.0), g, SUB);
+            // kleines Bild oben rechts
+            let tr_c = pos2(rect.right() - 46.0, rect.top() + 46.0);
+            match pic {
+                0 => {
+                    let names = ["Mayhem", "ARAM", "Kluft", "Arena"];
+                    let cols4 = [ACCENT_LIGHT, TEAL, WIN, GOLD];
+                    let max = groups.iter().copied().max().unwrap_or(0).max(1) as f32;
+                    let (bw, bg) = (28.0, 22.0);
+                    let x0 = rect.right() - 20.0 - 4.0 * bw - 3.0 * bg;
+                    let bottom = rect.top() + 74.0;
+                    for k in 0..4 {
+                        let x = x0 + k as f32 * (bw + bg);
+                        let hgt = 6.0 + 48.0 * (groups[k] as f32 / max) * a;
+                        let track = Rect::from_min_max(pos2(x, bottom - 54.0), pos2(x + bw, bottom));
+                        p.rect_filled(track, CornerRadius::same(6), Color32::from_white_alpha(8));
+                        liquid_glass(&p, Rect::from_min_max(pos2(x, bottom - hgt), pos2(x + bw, bottom)), 6.0, alpha(cols4[k], 150), 0.0, 0.0);
+                        p.text(pos2(x + bw / 2.0, bottom + 4.0), egui::Align2::CENTER_TOP, tr(names[k]), FontId::proportional(10.5), MUTED);
+                    }
+                }
+                1 => {
+                    for (rad, a2) in [(24.0, 110u8), (16.0, 70), (8.0, 150)] {
+                        p.circle_stroke(tr_c, rad, Stroke::new(1.5, alpha(col, a2)));
+                    }
+                    for k in 0..3 {
+                        let ang = -1.2 + k as f32 * 2.1;
+                        p.circle_filled(tr_c + vec2(ang.cos(), ang.sin()) * 24.0, 3.5, col);
+                    }
+                }
+                3 => {
+                    for (k, hc) in [Color32::from_rgb(0xc4, 0x9b, 0xff), GOLD, Color32::from_rgb(0xb8, 0xc0, 0xcc)].into_iter().enumerate() {
+                        let c0 = tr_c + vec2((k as f32 - 1.0) * 20.0, if k == 1 { -8.0 } else { 6.0 });
+                        let pts: Vec<egui::Pos2> = (0..6)
+                            .map(|j| {
+                                let ang = std::f32::consts::FRAC_PI_6 + j as f32 * std::f32::consts::FRAC_PI_3;
+                                c0 + vec2(ang.cos(), ang.sin()) * 11.0
+                            })
+                            .collect();
+                        p.add(egui::Shape::convex_polygon(pts, alpha(hc, 60), Stroke::new(1.3, alpha(hc, 200))));
+                    }
+                }
+                4 => {
+                    p.circle_filled(tr_c, 20.0, alpha(GOOD, 36));
+                    p.circle_stroke(tr_c, 20.0, Stroke::new(1.3, alpha(GOOD, 150)));
+                    let pts = vec![tr_c + vec2(-8.0, 0.5), tr_c + vec2(-2.5, 6.0), tr_c + vec2(8.5, -6.0)];
+                    p.add(egui::Shape::line(pts, Stroke::new(2.4, GOOD)));
+                }
+                _ => {}
             }
-        });
+        }
     }
 
     /// Fenstergröße merken (erst wenn sie eine Sekunde gleich bleibt, damit Ziehen nicht ständig speichert).
@@ -2182,9 +2309,12 @@ pub fn setup_style(ctx: &egui::Context) {
     v.extreme_bg_color = Color32::from_rgb(0x0a, 0x0c, 0x10);
     v.faint_bg_color = CARD;
     v.widgets.inactive.bg_fill = CARD2;
-    v.widgets.inactive.weak_bg_fill = CARD2;
+    // Standardknöpfe: durchscheinend mit weißer Haarlinie (Glas)
+    v.widgets.inactive.weak_bg_fill = Color32::from_rgba_unmultiplied(0x3a, 0x3a, 0x44, 150);
+    v.widgets.inactive.bg_stroke = Stroke::new(1.0, Color32::from_white_alpha(20));
     v.widgets.hovered.bg_fill = HOVER;
-    v.widgets.hovered.weak_bg_fill = HOVER;
+    v.widgets.hovered.weak_bg_fill = Color32::from_rgba_unmultiplied(0x4a, 0x4a, 0x56, 175);
+    v.widgets.hovered.bg_stroke = Stroke::new(1.0, Color32::from_white_alpha(42));
     v.widgets.active.bg_fill = ACCENT;
     v.selection.bg_fill = Color32::from_rgb(0x3a, 0x38, 0x8c);
     v.selection.stroke = Stroke::new(1.0, ACCENT);
@@ -2231,21 +2361,7 @@ pub(crate) fn glass_light(p: &egui::Painter, rect: Rect, radius: f32) {
     if rect.width() < radius * 2.0 + 4.0 {
         return;
     }
-    let y = rect.top() + 0.75;
-    let (l, r) = (rect.left() + radius * 0.8, rect.right() - radius * 0.8);
-    let mid = (l + r) * 0.5;
-    let mut mesh = egui::Mesh::default();
-    let c = Color32::from_white_alpha(GLASS_LIGHT_ALPHA);
-    for (x, col) in [(l, Color32::TRANSPARENT), (mid, c), (r, Color32::TRANSPARENT)] {
-        mesh.colored_vertex(egui::pos2(x, y - 0.5), col);
-        mesh.colored_vertex(egui::pos2(x, y + 0.5), col);
-    }
-    for i in 0..2u32 {
-        let k = i * 2;
-        mesh.add_triangle(k, k + 1, k + 2);
-        mesh.add_triangle(k + 1, k + 3, k + 2);
-    }
-    p.add(egui::Shape::mesh(mesh));
+    edge_light(p, rect.top() + 0.75, rect.left() + radius * 0.8, rect.right() - radius * 0.8, GLASS_LIGHT_ALPHA);
 }
 
 /// Sanft auslaufende Kurve (kubisch).
@@ -2273,6 +2389,7 @@ fn top_glow(ui: &Ui) {
     ] {
         soft_blob(p, egui::pos2(r.left() + w * cx, r.top() + h * cy), w.max(h) * rad, col, a);
     }
+    aurora(ui, r);
 }
 
 /// Weiche runde Farbfläche: Mitte `a`, nach außen auslaufend (Fächer aus Dreiecken, 3 Ringe).
@@ -2300,6 +2417,218 @@ fn soft_blob(p: &egui::Painter, c: egui::Pos2, radius: f32, col: Color32, a: u8)
         }
     }
     p.add(egui::Shape::mesh(mesh));
+}
+
+/// Wie oft Aurora-Schleier, Lichtringe im Statusfeld und Glas-Knöpfe gezeichnet wurden (Selbsttest).
+pub static AURORA_DRAWS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+pub static HERO_RINGS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+pub static GLASS_BUTTONS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// Aurora: Wanderung der Lichtbahnen (px/s) und Deckkraft in der Ecke (von 255).
+const AURORA_SPEED: f32 = 18.0;
+const AURORA_ALPHA: f32 = 44.0;
+/// Ab dieser Breite hat das Bento-Raster drei Spalten, sonst zwei.
+const BENTO_WIDE: f32 = 720.0;
+
+fn smoothstep(e0: f32, e1: f32, x: f32) -> f32 {
+    let t = ((x - e0) / (e1 - e0)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// Aurora-Schleier (nach der Vorlage „Aurora Background“): schräge, weich auslaufende
+/// Lichtbahnen in Blau, Indigo und Violett, die langsam zur Seite wandern; eine runde Maske
+/// von der oberen rechten Ecke lässt sie zur Mitte hin auslaufen. Reine Zierde: bewegt sich
+/// nur bei aktivem Fenster, sonst steht er still.
+fn aurora(ui: &Ui, r: Rect) {
+    AURORA_DRAWS.fetch_add(1, Ordering::Relaxed);
+    let t = if ambient_decor(ui) { ui.input(|i| i.time) as f32 } else { 0.0 };
+    const COLS: [(u8, u8, u8); 5] = [(0x3b, 0x82, 0xf6), (0xa5, 0xb4, 0xfc), (0x93, 0xc5, 0xfd), (0xdd, 0xd6, 0xfe), (0x60, 0xa5, 0xfa)];
+    const WIDTHS: [f32; 5] = [1.0, 0.6, 1.3, 0.75, 1.1];
+    const ROWS: usize = 10;
+    let (w, h) = (r.width(), r.height());
+    let diag = (w * w + h * h).sqrt().max(1.0);
+    let origin = r.right_top();
+    let tilt = 0.18;
+    let spacing = (w * 0.075).max(60.0);
+    let band = spacing * 0.6;
+    let shift = (t * AURORA_SPEED) % (spacing * 5.0);
+    let start = r.left() - tilt * h - spacing * 5.0 + shift;
+    let n = ((w + tilt * h) / spacing) as usize + 12;
+    let mut mesh = egui::Mesh::default();
+    for k in 0..n {
+        let x0 = start + k as f32 * spacing;
+        if x0 + tilt * h + band < r.left() || x0 - band > r.right() {
+            continue;
+        }
+        let (cr, cg, cb) = COLS[k % 5];
+        let bw = band * WIDTHS[k % 5];
+        let strength = 0.65 + 0.35 * ((k % 5) as f32 * 1.7 + t * 0.35).sin();
+        let mut row_a = [0.0f32; ROWS + 1];
+        let mut any = false;
+        for (j, a) in row_a.iter_mut().enumerate() {
+            let y = r.top() + h * j as f32 / ROWS as f32;
+            let x = x0 + tilt * (y - r.top());
+            let d = (pos2(x, y) - origin).length() / diag;
+            *a = AURORA_ALPHA * (1.0 - smoothstep(0.06, 0.6, d)) * strength;
+            any |= *a >= 1.0;
+        }
+        if !any {
+            continue;
+        }
+        let first = mesh.vertices.len() as u32;
+        for (j, a) in row_a.iter().enumerate() {
+            let y = r.top() + h * j as f32 / ROWS as f32;
+            let x = x0 + tilt * (y - r.top());
+            let c = Color32::from_rgba_unmultiplied(cr, cg, cb, *a as u8);
+            mesh.colored_vertex(pos2(x - bw, y), Color32::TRANSPARENT);
+            mesh.colored_vertex(pos2(x, y), c);
+            mesh.colored_vertex(pos2(x + bw, y), Color32::TRANSPARENT);
+        }
+        for j in 0..ROWS as u32 {
+            let a = first + j * 3;
+            let b = a + 3;
+            for c in 0..2 {
+                mesh.add_triangle(a + c, a + c + 1, b + c);
+                mesh.add_triangle(a + c + 1, b + c + 1, b + c);
+            }
+        }
+    }
+    ui.painter().add(egui::Shape::mesh(mesh));
+}
+
+/// Liegt der Punkt in der abgerundeten Fläche?
+fn in_rounded(r: Rect, rad: f32, p: egui::Pos2) -> bool {
+    if !r.contains(p) {
+        return false;
+    }
+    let c = pos2(p.x.clamp(r.left() + rad, r.right() - rad), p.y.clamp(r.top() + rad, r.bottom() - rad));
+    (p - c).length() <= rad
+}
+
+/// Lichtringe (nach der Vorlage „Shader Animation“): Ringe laufen vom Zeichen nach außen,
+/// jeder in Rot, Grün und Blau leicht versetzt (Farbsaum wie ein Shader), addiert statt
+/// deckend und an der Karte abgeschnitten.
+fn hero_rings(card: Rect, radius: f32, c: egui::Pos2, time: f32, live: bool) -> Vec<egui::Shape> {
+    const N: usize = 5;
+    const SEG: usize = 96;
+    let speed = if live { 0.32 } else { 0.12 };
+    let max_r = card.width().max(card.height()) * 0.75;
+    let mut out = Vec::new();
+    for i in 0..N {
+        let ph = (time * speed + i as f32 / N as f32).fract();
+        let fade = (1.0 - ph).powf(1.5) * (ph * 8.0).min(1.0);
+        let base_a = if live { 58.0 } else { 42.0 } * fade;
+        if base_a < 1.0 {
+            continue;
+        }
+        let rad = 34.0 + ph * max_r;
+        for (k, (cr, cg, cb)) in [(1.0f32, 0.25f32, 0.35f32), (0.25, 1.0, 0.55), (0.3, 0.5, 1.0)].into_iter().enumerate() {
+            let rr = rad + k as f32 * (2.0 + ph * 6.0);
+            // Alpha 0 bei vormultiplizierten Farben = Licht wird addiert
+            let stroke = Stroke::new(1.3, Color32::from_rgba_premultiplied((cr * base_a) as u8, (cg * base_a) as u8, (cb * base_a) as u8, 0));
+            let pts: Vec<egui::Pos2> = (0..SEG)
+                .map(|s| {
+                    let a = s as f32 / SEG as f32 * std::f32::consts::TAU;
+                    c + vec2(a.cos(), a.sin()) * rr
+                })
+                .collect();
+            let inside: Vec<bool> = pts.iter().map(|p| in_rounded(card, radius, *p)).collect();
+            let Some(first_out) = inside.iter().position(|b| !b) else {
+                out.push(egui::Shape::closed_line(pts, stroke));
+                continue;
+            };
+            let mut run = Vec::new();
+            for s in 1..=SEG {
+                let idx = (first_out + s) % SEG;
+                if inside[idx] {
+                    run.push(pts[idx]);
+                } else if run.len() >= 2 {
+                    out.push(egui::Shape::line(std::mem::take(&mut run), stroke));
+                } else {
+                    run.clear();
+                }
+            }
+            if run.len() >= 2 {
+                out.push(egui::Shape::line(run, stroke));
+            }
+        }
+    }
+    out
+}
+
+/// Feine Lichtlinie bei `y` von `l` bis `r`: in der Mitte am hellsten, zu den Enden aus.
+fn edge_light(p: &egui::Painter, y: f32, l: f32, r: f32, a: u8) {
+    if r - l < 4.0 {
+        return;
+    }
+    let mid = (l + r) * 0.5;
+    let mut mesh = egui::Mesh::default();
+    let c = Color32::from_white_alpha(a);
+    for (x, col) in [(l, Color32::TRANSPARENT), (mid, c), (r, Color32::TRANSPARENT)] {
+        mesh.colored_vertex(egui::pos2(x, y - 0.5), col);
+        mesh.colored_vertex(egui::pos2(x, y + 0.5), col);
+    }
+    for i in 0..2u32 {
+        let k = i * 2;
+        mesh.add_triangle(k, k + 1, k + 2);
+        mesh.add_triangle(k + 1, k + 3, k + 2);
+    }
+    p.add(egui::Shape::mesh(mesh));
+}
+
+/// Heller Glanz in der oberen Hälfte einer abgerundeten Fläche, der nach unten ausläuft.
+fn sheen(p: &egui::Painter, rect: Rect, radius: f32, a: u8) {
+    const COLS: u32 = 24;
+    let radius = radius.min(rect.width() / 2.0).min(rect.height() / 2.0);
+    let half = rect.height() * 0.5;
+    let top = Color32::from_white_alpha(a);
+    let mut mesh = egui::Mesh::default();
+    for k in 0..=COLS {
+        let x = rect.left() + rect.width() * k as f32 / COLS as f32;
+        let dx = (rect.left() + radius - x).max(x - (rect.right() - radius)).max(0.0);
+        let yt = rect.top() + radius - (radius * radius - dx * dx).max(0.0).sqrt() + 1.0;
+        let yb = (rect.top() + half).max(yt);
+        mesh.colored_vertex(pos2(x, yt), top);
+        mesh.colored_vertex(pos2(x, yb), Color32::TRANSPARENT);
+    }
+    for k in 0..COLS {
+        let i = k * 2;
+        mesh.add_triangle(i, i + 1, i + 2);
+        mesh.add_triangle(i + 1, i + 3, i + 2);
+    }
+    p.add(egui::Shape::mesh(mesh));
+}
+
+/// Flüssiges Glas (nach der Vorlage „Liquid Glass Button“): weicher Schatten, getönte
+/// durchscheinende Fläche `fill`, oben ein heller Glanz, der nach unten ausläuft, unten eine
+/// feine Lichtkante (Spiegelung) und eine weiße Haarlinie. `hover` und `press` 0..1.
+pub(crate) fn liquid_glass(p: &egui::Painter, rect: Rect, radius: f32, fill: Color32, hover: f32, press: f32) {
+    let cr = CornerRadius::same(radius.round().clamp(0.0, 255.0) as u8);
+    let shadow = egui::Shadow { offset: [0, (4.0 - press * 2.0) as i8], blur: (14.0 + hover * 6.0) as u8, spread: 0, color: Color32::from_black_alpha((70.0 + hover * 30.0) as u8) };
+    p.add(shadow.as_shape(rect, cr));
+    p.rect_filled(rect, cr, Color32::from_white_alpha((8.0 + hover * 8.0) as u8));
+    p.rect_filled(rect, cr, fill);
+    sheen(p, rect, radius, (34.0 + hover * 14.0 - press * 10.0) as u8);
+    edge_light(p, rect.bottom() - 1.25, rect.left() + radius * 0.9, rect.right() - radius * 0.9, (28.0 + hover * 14.0) as u8);
+    p.rect_stroke(rect, cr, Stroke::new(1.0, Color32::from_white_alpha((32.0 + hover * 26.0) as u8)), egui::StrokeKind::Inside);
+    glass_light(p, rect, radius);
+}
+
+/// Knopf aus flüssigem Glas (Pille) in der Tönung `tint`: hellt beim Zeigen auf und gibt
+/// beim Drücken leicht nach.
+pub(crate) fn glass_button(ui: &mut Ui, text: RichText, tint: Color32) -> egui::Response {
+    GLASS_BUTTONS.fetch_add(1, Ordering::Relaxed);
+    let galley = egui::WidgetText::from(text).into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, egui::TextStyle::Button);
+    let size = vec2(galley.size().x + 28.0, (galley.size().y + 12.0).max(30.0));
+    let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
+    if ui.is_rect_visible(rect) {
+        let hv = ui.ctx().animate_bool_with_time(resp.id.with("lg_h"), resp.hovered(), 0.14);
+        let pr = ui.ctx().animate_bool_with_time(resp.id.with("lg_p"), resp.is_pointer_button_down_on(), 0.08);
+        let r = Rect::from_center_size(rect.center(), rect.size() * (1.0 - 0.03 * pr));
+        liquid_glass(ui.painter(), r, r.height() / 2.0, alpha(tint, (64.0 + hv * 40.0) as u8), hv, pr);
+        ui.painter().galley(r.center() - galley.size() / 2.0, galley, TEXT);
+    }
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 /// Bildrate für Daueranimationen (Puls, drehendes Zeichen).
@@ -2409,6 +2738,8 @@ fn hero_ex(ui: &mut Ui, title: &str, sub: &str, color: Color32, live: bool) {
     };
     let time = if moving { ui.input(|i| i.time) as f32 } else { 0.0 };
     let bg = ui.painter().add(egui::Shape::Noop);
+    let rings = ui.painter().add(egui::Shape::Noop);
+    let mut badge_c = egui::Pos2::ZERO;
     let resp = Frame::NONE.corner_radius(14).inner_margin(Margin::symmetric(22, 20)).show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.horizontal(|ui| {
@@ -2418,6 +2749,7 @@ fn hero_ex(ui: &mut Ui, title: &str, sub: &str, color: Color32, live: bool) {
             ui.painter().rect_filled(badge, CornerRadius::same(14), alpha(color, 220));
             // Raute aus dem LUMA-Zeichen, dreht sich bei laufender Suche
             let c = badge.center();
+            badge_c = c;
             let ang = if live { time * 1.6 } else { (time * 0.8).sin() * 0.15 };
             let pts: Vec<egui::Pos2> = (0..4)
                 .map(|k| {
@@ -2468,6 +2800,8 @@ fn hero_ex(ui: &mut Ui, title: &str, sub: &str, color: Color32, live: bool) {
         egui::Shape::rect_stroke(r, CornerRadius::same(14), Stroke::new(1.0, alpha(color, pulse)), egui::StrokeKind::Inside),
     ];
     ui.painter().set(bg, egui::Shape::Vec(shapes));
+    HERO_RINGS.fetch_add(1, Ordering::Relaxed);
+    ui.painter().set(rings, egui::Shape::Vec(hero_rings(r.shrink(1.5), 13.0, badge_c, time, live)));
 }
 
 /// Statuspille; `flash` hebt sie nach einem Phasenwechsel kurz hervor, `live` zeigt einen pulsierenden Punkt.

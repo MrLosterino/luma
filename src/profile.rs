@@ -109,7 +109,7 @@ pub(super) fn refresh_button(ui: &mut Ui, s: &Shared, puuid: &str, filled: bool)
     fill = lerp_color(fill, lerp_color(CARD2, ACCENT, 0.45), b);
     fill = lerp_color(fill, lerp_color(CARD2, GOOD, 0.55), ok);
     let p = ui.painter();
-    p.rect_filled(rect, CornerRadius::same(9), fill);
+    liquid_glass(p, rect, 9.0, alpha(fill, if filled { 215 } else { 150 }), hv, 0.0);
     let c = rect.left_center() + vec2(19.0, 0.0);
     if ok > 0.0 {
         let pts = vec![c + vec2(-5.0, 0.5), c + vec2(-1.5, 4.0), c + vec2(5.5, -4.0)];

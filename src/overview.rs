@@ -144,7 +144,7 @@ impl App {
             });
         });
         c.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if !b.info_only && ui.add(egui::Button::new(rt("Jetzt setzen").size(13.0).strong().color(TEXT)).fill(alpha(CARD2, 230)).corner_radius(8).min_size(vec2(0.0, 30.0))).clicked() {
+            if !b.info_only && glass_button(ui, rt("Jetzt setzen").size(13.0).strong().color(TEXT), ACCENT).clicked() {
                 self.send(Cmd::ApplyBuild);
             }
             if let Some((a, s2)) = b.runes.as_ref().and_then(|r| r.spells) {
@@ -297,7 +297,7 @@ impl App {
                     r.on_hover_text(ddragon::item_name(*id));
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui.add(egui::Button::new(rt("Zurück zum Standard").size(11.5).color(ACCENT_LIGHT)).fill(CARD)).clicked() {
+                    if glass_button(ui, rt("Zurück zum Standard").size(11.5).color(ACCENT_LIGHT), MUTED).clicked() {
                         back = true;
                     }
                 });
@@ -473,7 +473,7 @@ impl App {
                     }
                 }
                 ui.add_space(6.0);
-                if ui.add(egui::Button::new(rt("Alle Augmente ›").size(12.5).color(ACCENT_LIGHT)).fill(CARD2).corner_radius(8)).clicked() {
+                if glass_button(ui, rt("Alle Augmente ›").size(12.5).color(ACCENT_LIGHT), MUTED).clicked() {
                     open = true;
                 }
             });
