@@ -206,6 +206,8 @@ pub enum Cmd {
     BuildStyle { champ: i64, style: Option<String> },
     LoadStats { puuid: String, name: String, force: bool },
     Search(String),
+    /// Suchergebnis verwerfen (Suchseite zurück zur Startansicht).
+    ClearSearch,
     /// Profil eines Spielers öffnen, den man schon kennt (z.B. aus einer Anzeigetafel).
     OpenPlayer { puuid: String, name: String },
     /// Ganzes Spiel mit allen zehn Spielern laden.
@@ -376,6 +378,9 @@ impl Monitor {
                     self.requested.remove(&puuid);
                 }
                 self.request_stats(&puuid, &name);
+            }
+            Cmd::ClearSearch => {
+                self.shared.lock().unwrap().search = None;
             }
             Cmd::Search(riot_id) => {
                 let riot_id = riot_id.trim().to_string();

@@ -416,6 +416,12 @@ fn self_test(out: &PathBuf) -> bool {
     }
     let detail = app.drawn.detail;
 
+    // Suchseite ohne Ergebnis: Suchfeld mittig und die Spieler des laufenden Spiels als Karten.
+    app.page = ui::Page::Search;
+    for _ in 0..2 {
+        ctx.run_ui(raw(), |ui| app.draw(ui)).textures_delta.clear();
+    }
+    let search_home = (app.drawn.search_home, app.drawn.search_cards);
     // Spielersuche im Programm: Riot-ID suchen, ein Spiel aufklappen → alle zehn Spieler.
     let _ = tx.send(monitor::Cmd::Search("Kaffeesatz#1337".into()));
     let start = Instant::now();
@@ -448,7 +454,18 @@ fn self_test(out: &PathBuf) -> bool {
         board_rows = app.drawn.scoreboard_rows;
         links = app.drawn.player_links;
     }
-    let search_ok = found.is_some() && board_rows >= 10 && links >= 10;
+    // „Neue Suche“: Ergebnis verwerfen → wieder die Startansicht
+    let _ = tx.send(monitor::Cmd::ClearSearch);
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_secs(5) && shared.lock().unwrap().search.is_some() {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    app.open_game = None;
+    for _ in 0..2 {
+        ctx.run_ui(raw(), |ui| app.draw(ui)).textures_delta.clear();
+    }
+    let search_back = app.drawn.search_home;
+    let search_ok = found.is_some() && board_rows >= 10 && links >= 10 && search_home.0 && search_home.1 >= 9 && search_back;
 
     // Profilseite: eigenes Konto mit 40 Spielen (2 Blöcke à 20), LP-Verlauf,
     // nachgeladenen ganzen Spielen und allen drei Reitern.
@@ -706,8 +723,8 @@ fn self_test(out: &PathBuf) -> bool {
     }
     let hud_ok = update_card && check_rows == checks::POINTS.len() && sizes_ok && en_ok && live.overview && live.overview_first && calm_ok && nav_ok && live.status_bar && live.player_rows >= 10 && live.rows_with_stats >= 10 && detail && search_ok && profile_ok && meta_ok && decor_ok && toasts_ok && party_ok && known_rows >= 3 && idle_ok && styles_ok && style_cmd_ok && design_ok;
     let hud_detail = format!(
-        "Statusleiste {}, Spielerzeilen {}, davon mit Statistik {}, Build-Karte {}, eingebettete Detailansicht {}, Spielersuche gefunden {}, Anzeigetafel-Zeilen {}, anklickbare Spielernamen {}; Profil: Heute-Karte {}, Abschnitte {}, Spielkarten {}, Champion-Karten {}, LP-Diagramm {}, eigene Spiele {}, LP-Punkte {}, ganze Spiele geladen {}; Aktualisieren: Seite blieb stehen {}, Spielkarten währenddessen mind. {}, fertig {}; Meta-Seiten gezeichnet {}, Tier-Liste Champions {}, Augment-Karten {}, TFT-Items {}, News-Blöcke {}, Pick-&-Ban-Listen {}; ruhig (eingeschwungen/nach Pause/nach neuen Daten) Live {:?}, Profil {:?}, Tier {:?}; Seitenleiste (Einträge, eingeklappt) normal {:?}, auf Meta-Seite {:?}, eingeklappt {:?}; Übersicht (gezeichnet, vor den Spielern, Items, Spielerzeilen) bei 1520×940 {:?}, 1360×820 {:?}, 980×620 {:?}; Englisch: Spielerzeilen {}, Übersetzung {}; Selbstprüfung Zeilen {}; Update-Karte {}; Zier-Neuzeichnen im Hintergrund/aktiv {:?}; Kurzmeldungen sichtbar {} / nach 6 s {}; Partys: markierte Zeilen {}, Spieler {}, Gruppen {}; Letztes Spiel {}, Form {}, „Kennst du schon“-Zeilen {}; Symbole Seitenleiste {:?}, Werte-Symbole {}; Startseite (Profilkopf, Letztes Spiel, Heute, Spielkarten) {:?}; Build-Stile: {}; {}; Design (Bento-Kacheln, Aurora, Glas-Knöpfe, Lichtringe) {:?}; Bildzeit ms: {}",
-        live.status_bar, live.player_rows, live.rows_with_stats, live.build_card, detail, found.is_some(), board_rows, links,
+        "Statusleiste {}, Spielerzeilen {}, davon mit Statistik {}, Build-Karte {}, eingebettete Detailansicht {}, Suchseite (mittig, Spieler-Karten) {:?}, nach „Neue Suche“ {}, Spielersuche gefunden {}, Anzeigetafel-Zeilen {}, anklickbare Spielernamen {}; Profil: Heute-Karte {}, Abschnitte {}, Spielkarten {}, Champion-Karten {}, LP-Diagramm {}, eigene Spiele {}, LP-Punkte {}, ganze Spiele geladen {}; Aktualisieren: Seite blieb stehen {}, Spielkarten währenddessen mind. {}, fertig {}; Meta-Seiten gezeichnet {}, Tier-Liste Champions {}, Augment-Karten {}, TFT-Items {}, News-Blöcke {}, Pick-&-Ban-Listen {}; ruhig (eingeschwungen/nach Pause/nach neuen Daten) Live {:?}, Profil {:?}, Tier {:?}; Seitenleiste (Einträge, eingeklappt) normal {:?}, auf Meta-Seite {:?}, eingeklappt {:?}; Übersicht (gezeichnet, vor den Spielern, Items, Spielerzeilen) bei 1520×940 {:?}, 1360×820 {:?}, 980×620 {:?}; Englisch: Spielerzeilen {}, Übersetzung {}; Selbstprüfung Zeilen {}; Update-Karte {}; Zier-Neuzeichnen im Hintergrund/aktiv {:?}; Kurzmeldungen sichtbar {} / nach 6 s {}; Partys: markierte Zeilen {}, Spieler {}, Gruppen {}; Letztes Spiel {}, Form {}, „Kennst du schon“-Zeilen {}; Symbole Seitenleiste {:?}, Werte-Symbole {}; Startseite (Profilkopf, Letztes Spiel, Heute, Spielkarten) {:?}; Build-Stile: {}; {}; Design (Bento-Kacheln, Aurora, Glas-Knöpfe, Lichtringe) {:?}; Bildzeit ms: {}",
+        live.status_bar, live.player_rows, live.rows_with_stats, live.build_card, detail, search_home, search_back, found.is_some(), board_rows, links,
         prof[0].today_card, prof[0].profile_sections, prof[0].match_cards, prof[1].pool_cards, prof[2].lp_chart, my_games, lp_points, details, kept, if min_cards == usize::MAX { 0 } else { min_cards }, refreshed,
         meta.iter().filter(|d| d.meta_page).count(), meta[0].tier_rows, meta[1].augment_cards, meta[2].tft_items, meta[3].news_blocks, meta[4].pickban_lists, calm[0], calm[1], calm[2], nav[0], nav[1], nav[2], sizes[0], sizes[1], sizes[2], en_rows, en_ok, check_rows, update_card, decor, toasts, toasts_after, live.party_rows, parties.len(), party_colors.len(), prof[0].last_game_card, prof[0].form_section, known_rows, nav_icons, prof[0].stat_icons, idle, styles_detail, style_cmd_detail, design, frame_ms.join(", ")
     );

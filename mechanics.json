@@ -1555,6 +1555,34 @@
       "group": "look",
       "value": "21st.dev designali-in liquid-glass-button (idea only, page not rendered)",
       "source": "person's message with the template link"
+    },
+    {
+      "name": "search field height",
+      "group": "search",
+      "value": 50,
+      "unit": "px",
+      "estimated": true
+    },
+    {
+      "name": "search field max width",
+      "group": "search",
+      "value": 600,
+      "unit": "px",
+      "estimated": true
+    },
+    {
+      "name": "search player cards per row max",
+      "group": "search",
+      "value": 5,
+      "unit": "cards",
+      "estimated": true
+    },
+    {
+      "name": "search recent entries",
+      "group": "search",
+      "value": 8,
+      "unit": "names",
+      "source": "ui.rs remember_search truncate(8) (existing)"
     }
   ]
 }

@@ -107,6 +107,7 @@ Person's request (picture 18 of the old LUMA): build and runes first, then the p
   - the "Spieler suchen" page (Ctrl+K jumps there and puts the cursor in the field);
   - a Riot ID without `#TAG` gets the tag of your region (euw1 → EUW, eun1 → EUNE);
   - the last 8 searches are kept as buttons;
+  - layout (from 3.3.1; person: "die zweite seite search player macht keinen sinn, gestalte die anders, suche in die mitte zb", picture-29: the page showed the same full player rows as the Live page): without a result the page is a start view: a glass search symbol, the heading "Spieler suchen" and one line of explanation, a glass search field in the middle (50 px high, up to 600 px wide, with magnifier, "Suchen" button and an indigo ring while typing), "ZULETZT GESUCHT" as centred glass chips, and "AUS DEINEM SPIEL" with the other nine players as small cards (champion, Riot ID, rank and champion; your team first with a blue edge, then the enemies with a red edge; up to 5 per row, centred). A click on a card opens the profile. With a result, a slim search bar and "‹ Neue Suche" (back to the start view) sit above the profile. Sizes estimated. Self-test: start view drawn with 9 cards, a search shows the result, "Neue Suche" returns to the start view;
   - lookup goes through the client (`/lol-summoner/v1/summoners?name=`, then `/lol-summoner/v1/alias/lookup`); no API key is needed.
 - **Whole game** (as Blitz's game view): click a game in a profile to see both teams with all ten players, loaded from `/lol-match-history/v1/games/{id}`:
   - champion, level, summoner spells, items, K/D/A with KDA, CS, kill participation ((kills + assists) / team kills) and damage to champions, with a bar relative to the highest damage in the game;
@@ -150,8 +151,8 @@ Modelled on the functions of Blitz's and OP.GG's profile pages (reference pictur
 - "Aktualisieren" reloads rank, games and mastery in the background. The old statistics stay on screen; the button's arrow turns, a thin bar runs along the profile header, and a green tick shows for 2 s when done. Below the button: when it was last loaded. A failed refresh keeps the old data and writes a line in the log.
 
 ## Version and program file
-- Version 3.3.0 (from `Cargo.toml`); it is shown in the window title ("LUMA 3.3.0 – League Utility & Match Assistant"), in the sidebar, under Einstellungen and in the installer (which reads the same `Cargo.toml`).
-- The program file carries the LUMA symbol and Windows version details (product name LUMA, version 3.3.0, description), written by `build.rs`.
+- Version 3.3.1 (from `Cargo.toml`); it is shown in the window title ("LUMA 3.3.1 – League Utility & Match Assistant"), in the sidebar, under Einstellungen and in the installer (which reads the same `Cargo.toml`).
+- The program file carries the LUMA symbol and Windows version details (product name LUMA, version 3.3.1, description), written by `build.rs`.
 
 ## Updates (from 3.2.0)
 - Every program file from 3.2.0 on carries a version mark in its bytes (`LUMA-BUILD-MARK:<version>;`, `update.rs` BUILD_MARK); the installer carries a second one (`LUMA-SETUP-MARK:<version>;`). LUMA reads a candidate's version from these marks without starting it. Older files (3.1.0 and before) have no mark and are refused with a clear message.
@@ -269,7 +270,7 @@ Modelled on the functions of Blitz's and OP.GG's profile pages (reference pictur
 
 ## Testing
 - `--self-test <file.json>` runs a simulated client in fast-forward and checks the phase sequence ("move"), the actions ("act") and the display ("hud").
-- `--screenshot <file.png>` takes a test image of the in-game view with simulated players. With `LUMA_SHOT_PAGE=profile` (and `LUMA_SHOT_TAB=0/1/2`) it shows the profile page, with `LUMA_SHOT_PAGE=search` the player search, and with `tier`, `augments`, `tft` (tab with `LUMA_SHOT_TAB`), `news` or `pickban` the new pages. `LUMA_SHOT_NAV=collapsed` shows the folded sidebar, and `LUMA_SHOT_NAV=meta` shows the opened Meta group.
+- `--screenshot <file.png>` takes a test image of the in-game view with simulated players. With `LUMA_SHOT_PAGE=profile` (and `LUMA_SHOT_TAB=0/1/2`) it shows the profile page, with `LUMA_SHOT_PAGE=search` the player search (with `searchhome` its start view), and with `tier`, `augments`, `tft` (tab with `LUMA_SHOT_TAB`), `news` or `pickban` the new pages. `LUMA_SHOT_NAV=collapsed` shows the folded sidebar, and `LUMA_SHOT_NAV=meta` shows the opened Meta group.
 - The "hud" check also opens the profile page and checks: at least 20 own games, at least 2 LP points, 20 whole games loaded, at least 7 sections and 10 game cards, champion cards and the LP chart.
 - There is no demo mode in the app any more; the simulated client is only used by `--self-test` and `--screenshot`.
 - The "hud" check also makes sure nothing fades in again after 8 s without drawing or after new statistics arrive (Live, profile and tier list), and measures the time per frame of each page.

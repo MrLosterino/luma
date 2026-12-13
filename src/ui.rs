@@ -132,6 +132,10 @@ pub struct DrawStats {
     pub standard_row: bool,
     /// Kacheln im Bento-Raster auf „Runen & Items“.
     pub bento_tiles: usize,
+    /// Startansicht der Suche (Suchfeld mittig), ihre Verlaufs-Chips und Spieler-Karten.
+    pub search_home: bool,
+    pub search_chips: usize,
+    pub search_cards: usize,
     pub overview_augments: usize,
     /// Davon nur von ähnlichen Champions bekannt.
     pub similar_augments: usize,
@@ -828,6 +832,17 @@ impl App {
             if let Some(StatsState::Ready(p)) = s.stats.get("demo-2") {
                 let (pu, na, g) = (p.puuid.clone(), p.name.clone(), p.games.first().map(|g| g.game_id));
                 self.open_player(&pu, &na, g);
+            }
+        }
+        // Prüfbild der leeren Suche: LUMA_SHOT_PAGE=searchhome
+        if self.screenshot.is_some() && std::env::var("LUMA_SHOT_PAGE").as_deref() == Ok("searchhome") && self.page != Page::Search && s.phase == "InProgress" && s.stats.values().filter(|v| matches!(v, StatsState::Ready(_))).count() >= 10 {
+            self.page = Page::Search;
+            if self.settings.recent_searches.is_empty() {
+                self.settings.recent_searches = vec!["Kaffeesatz#1337".into(), "Nachtfalke#EUW".into(), "Gegelmo#EUW".into()];
+            }
+            if let Some(shot) = self.screenshot.as_mut() {
+                shot.ready_at = None;
+                shot.frames = 0;
             }
         }
         // Prüfbild der Profilseite: LUMA_SHOT_PAGE=profile (Reiter mit LUMA_SHOT_TAB=0/1/2)
@@ -1765,57 +1780,197 @@ impl App {
     }
 
     // ------------------------------------------------------------------
+    /// Spielersuche: ohne Ergebnis eine ruhige Startansicht mit dem Suchfeld in der Mitte,
+    /// zuletzt gesuchten Namen und den Spielern deines laufenden Spiels als kleine Karten
+    /// (ein Klick öffnet ihr Profil). Mit Ergebnis oben eine schmale Suchleiste mit
+    /// „Neue Suche“, darunter das Profil.
     fn page_search(&mut self, ui: &mut Ui, s: &Shared) {
-        section_title(ui, "Spieler suchen");
-        let mut go = false;
-        let hint = format!("Name#TAG (ohne #TAG: #{})", self.default_tag());
+        let Some((name, puuid, err)) = s.search.clone() else {
+            self.search_home(ui, s);
+            return;
+        };
+        ui.add_space(4.0);
         ui.horizontal(|ui| {
-            let r = ui.add(egui::TextEdit::singleline(&mut self.search_text).hint_text(tr(&(hint))).desired_width(320.0));
-            if std::mem::take(&mut self.focus_search) {
-                r.request_focus();
+            if glass_button(ui, rt("‹ Neue Suche").size(12.5).color(SUB), MUTED).clicked() {
+                self.search_text.clear();
+                self.open_game = None;
+                self.focus_search = true;
+                self.send(Cmd::ClearSearch);
             }
-            go |= r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-            go |= ui.add(accent_button("Suchen")).clicked();
+            ui.add_space(8.0);
+            let w = (ui.available_width() - 8.0).min(520.0);
+            self.search_bar(ui, w, 40.0);
+        });
+        ui.add_space(14.0);
+        if let Some(e) = err {
+            ui.label(rt(e).color(LOSS));
+        } else if let Some(p) = puuid {
+            self.player_detail(ui, s, &p, &name, false);
+        } else {
+            ui.horizontal(|ui| {
+                ui.add(egui::Spinner::new().color(MUTED));
+                ui.label(rt(format!("Suche {name} …")).color(SUB));
+            });
+        }
+    }
+
+    /// Suchfeld aus Glas (Pille) mit Lupe, Eingabe und „Suchen“; Enter sucht auch.
+    fn search_bar(&mut self, ui: &mut Ui, w: f32, h: f32) {
+        let (row, _) = ui.allocate_exact_size(vec2(w, h), Sense::hover());
+        let focused = ui.memory(|m| m.focused()) == Some(egui::Id::new("luma_search_field"));
+        let f = ui.ctx().animate_bool_with_time(egui::Id::new("luma_search_focus"), focused, 0.15);
+        liquid_glass(ui.painter(), row, h / 2.0, lerp_color(alpha(CARD2, 150), alpha(ACCENT, 70), f * 0.5), f, 0.0);
+        if f > 0.0 {
+            ui.painter().rect_stroke(row.expand(2.0), CornerRadius::same((h / 2.0 + 2.0) as u8), Stroke::new(1.5, alpha(ACCENT_LIGHT, (f * 120.0) as u8)), egui::StrokeKind::Outside);
+        }
+        glyphs::draw(ui.painter(), pos2(row.left() + h * 0.5 + 2.0, row.center().y), h * 0.4, Icon::Search, lerp_color(MUTED, ACCENT_LIGHT, f), 0.0);
+        let inner = Rect::from_min_max(pos2(row.left() + h + 2.0, row.top()), pos2(row.right() - 6.0, row.bottom()));
+        let mut c = ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(Layout::left_to_right(Align::Center)));
+        let hint = format!("Name#TAG (ohne #TAG: #{})", self.default_tag());
+        let btn_w = 96.0;
+        let r = c.add(
+            egui::TextEdit::singleline(&mut self.search_text)
+                .id(egui::Id::new("luma_search_field"))
+                .hint_text(tr(&hint))
+                .frame(egui::Frame::NONE)
+                .font(FontId::proportional((h * 0.38).clamp(13.0, 17.0)))
+                .text_color(TEXT)
+                .desired_width((inner.width() - btn_w - 8.0).max(60.0)),
+        );
+        if std::mem::take(&mut self.focus_search) {
+            r.request_focus();
+        }
+        let mut go = r.lost_focus() && c.input(|i| i.key_pressed(egui::Key::Enter));
+        c.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            go |= glass_button(ui, rt("Suchen").size(13.0).strong().color(TEXT), ACCENT).clicked();
         });
         if go {
             let q = self.search_text.clone();
             self.start_search(&q);
         }
+    }
+
+    /// Startansicht der Suche (noch kein Ergebnis).
+    fn search_home(&mut self, ui: &mut Ui, s: &Shared) {
+        self.drawn.search_home = true;
+        let avail = ui.available_width();
+        let others: Vec<Slot> = s.team.iter().chain(s.enemies.iter()).filter(|x| !x.puuid.is_empty() && !x.is_me).cloned().collect();
+        let top = if others.is_empty() { (ui.available_height() * 0.22).clamp(24.0, 180.0) } else { (ui.available_height() * 0.08).clamp(16.0, 70.0) };
+        ui.add_space(top);
+        let t = self.appear(ui, "search_home", 0.0, 0.3);
+        // Zeichen und Überschrift, mittig
+        let (badge_row, _) = ui.allocate_exact_size(vec2(avail, 64.0), Sense::hover());
+        let badge = Rect::from_center_size(badge_row.center() + vec2(0.0, (1.0 - t) * 8.0), vec2(56.0, 56.0));
+        liquid_glass(ui.painter(), badge, 18.0, alpha(ACCENT, 90), 0.0, 0.0);
+        glyphs::draw(ui.painter(), badge.center(), 24.0, Icon::Search, TEXT, 0.0);
+        ui.add_space(10.0);
+        ui.vertical_centered(|ui| {
+            ui.label(rt("Spieler suchen").size(28.0).strong().color(TEXT));
+            ui.add_space(2.0);
+            ui.label(rt("Riot-ID eingeben – Rang, Form, Champions und letzte Spiele direkt aus deinem League-Client.").size(13.5).color(MUTED));
+        });
+        ui.add_space(18.0);
+        // Suchfeld in der Mitte
+        let w = (avail - 40.0).clamp(260.0, 600.0);
+        ui.horizontal(|ui| {
+            ui.add_space(((avail - w) / 2.0).max(0.0));
+            self.search_bar(ui, w, 50.0);
+        });
+        // Zuletzt gesucht: Glas-Chips, mittig in Zeilen
         let recent = self.settings.recent_searches.clone();
         if !recent.is_empty() {
-            ui.add_space(6.0);
-            let mut pick = None;
-            ui.horizontal_wrapped(|ui| {
-                ui.label(rt("Zuletzt gesucht:").size(11.5).color(MUTED));
-                for r in &recent {
-                    if ui.add(egui::Button::new(rt(r).size(11.5).color(SUB)).fill(CARD2).corner_radius(10)).clicked() {
-                        pick = Some(r.clone());
-                    }
+            ui.add_space(14.0);
+            ui.vertical_centered(|ui| ui.label(rt("ZULETZT GESUCHT").size(10.5).strong().color(MUTED)));
+            ui.add_space(4.0);
+            let font = FontId::proportional(12.5);
+            let gals: Vec<_> = recent.iter().map(|r| ui.painter().layout_no_wrap(r.clone(), font.clone(), SUB)).collect();
+            let (gap, ch) = (8.0, 30.0);
+            let mut rows: Vec<Vec<usize>> = vec![Vec::new()];
+            let mut rw = 0.0;
+            for (i, g) in gals.iter().enumerate() {
+                let cw = g.size().x + 26.0;
+                if rw + cw > w && !rows.last().unwrap().is_empty() {
+                    rows.push(Vec::new());
+                    rw = 0.0;
                 }
-            });
+                rows.last_mut().unwrap().push(i);
+                rw += cw + gap;
+            }
+            let mut pick = None;
+            for row in rows {
+                let total: f32 = row.iter().map(|&i| gals[i].size().x + 26.0).sum::<f32>() + gap * (row.len() as f32 - 1.0);
+                let (line, _) = ui.allocate_exact_size(vec2(avail, ch), Sense::hover());
+                let mut x = line.center().x - total / 2.0;
+                for i in row {
+                    let g = gals[i].clone();
+                    let chip = Rect::from_min_size(pos2(x, line.top()), vec2(g.size().x + 26.0, ch));
+                    let resp = ui.interact(chip, egui::Id::new(("recent_chip", i)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+                    let hv = ui.ctx().animate_bool_with_time(resp.id.with("h"), resp.hovered(), 0.12);
+                    liquid_glass(ui.painter(), chip, ch / 2.0, alpha(MUTED, (40.0 + hv * 40.0) as u8), hv, 0.0);
+                    ui.painter().galley(chip.center() - g.size() / 2.0, g, SUB);
+                    if resp.clicked() {
+                        pick = Some(recent[i].clone());
+                    }
+                    self.drawn.search_chips += 1;
+                    x = chip.right() + gap;
+                }
+                ui.add_space(4.0);
+            }
             if let Some(q) = pick {
                 self.start_search(&q);
             }
         }
-        ui.add_space(12.0);
-        if let Some((name, puuid, err)) = &s.search {
-            if let Some(e) = err {
-                ui.label(rt(e).color(LOSS));
-            } else if let Some(p) = puuid {
-                let (p, n) = (p.clone(), name.clone());
-                self.player_detail(ui, s, &p, &n, false);
-            } else {
-                ui.horizontal(|ui| {
-                    ui.add(egui::Spinner::new().color(MUTED));
-                    ui.label(rt(format!("Suche {name} …")).color(SUB));
-                });
+        // Spieler aus deinem Spiel: kleine Karten, ein Klick öffnet das Profil
+        if !others.is_empty() {
+            ui.add_space(26.0);
+            ui.vertical_centered(|ui| ui.label(rt("AUS DEINEM SPIEL").size(10.5).strong().color(MUTED)));
+            ui.add_space(6.0);
+            let gw = avail.min(1100.0);
+            let cols = ((gw + 10.0) / 210.0).floor().clamp(1.0, 5.0) as usize;
+            let gap = 10.0;
+            let cw = (gw - gap * (cols as f32 - 1.0)) / cols as f32;
+            let mut open = None;
+            let allies: Vec<Slot> = others.iter().filter(|o| !s.enemies.iter().any(|e| e.puuid == o.puuid)).cloned().collect();
+            let foes: Vec<Slot> = others.iter().filter(|o| s.enemies.iter().any(|e| e.puuid == o.puuid)).cloned().collect();
+            let rows: Vec<&[Slot]> = allies.chunks(cols).chain(foes.chunks(cols)).collect();
+            for (ri, chunk) in rows.into_iter().enumerate() {
+                let (line, _) = ui.allocate_exact_size(vec2(avail, 60.0), Sense::hover());
+                let x0 = line.center().x - (chunk.len() as f32 * (cw + gap) - gap) / 2.0;
+                for (ci, slot) in chunk.iter().enumerate() {
+                    let k = ri * cols + ci;
+                    let a = self.appear(ui, ("search_card", k), 0.05 + k as f64 * 0.02, 0.25);
+                    let card = Rect::from_min_size(pos2(x0 + ci as f32 * (cw + gap), line.top() + (1.0 - a) * 8.0), vec2(cw, 60.0));
+                    let resp = ui.interact(card, egui::Id::new(("search_card_i", k)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+                    let hv = ui.ctx().animate_bool_with_time(resp.id.with("h"), resp.hovered(), 0.12);
+                    let enemy = s.enemies.iter().any(|e| e.puuid == slot.puuid);
+                    let side = if enemy { LOSS } else { WIN };
+                    let card = card.translate(vec2(0.0, -hv * 1.5));
+                    liquid_glass(ui.painter(), card, 14.0, alpha(CARD2, (120.0 + hv * 50.0) as u8), hv, 0.0);
+                    ui.painter().rect_filled(Rect::from_min_size(card.left_top() + vec2(0.0, 14.0), vec2(3.0, card.height() - 28.0)), CornerRadius::same(2), alpha(side, 200));
+                    let mut c = ui.new_child(egui::UiBuilder::new().max_rect(card.shrink2(vec2(12.0, 8.0))).layout(Layout::left_to_right(Align::Center)));
+                    c.spacing_mut().item_spacing = vec2(8.0, 0.0);
+                    self.champ_icon(&mut c, slot.champion, 40.0);
+                    c.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 1.0;
+                        ui.add(egui::Label::new(rt(&slot.name).size(13.0).color(TEXT)).truncate());
+                        let (txt, col) = match s.stats.get(&slot.puuid) {
+                            Some(StatsState::Ready(p)) => match p.main_rank() {
+                                Some(r) => (r.short(), rgb(stats::tier_color(&r.tier))),
+                                None => (tr("Ohne Rang"), MUTED),
+                            },
+                            _ => (tr("lädt …"), MUTED),
+                        };
+                        ui.add(egui::Label::new(RichText::new(format!("{txt} · {}", ddragon::champion_name(slot.champion))).size(11.5).color(col)).truncate());
+                    });
+                    self.drawn.search_cards += 1;
+                    if resp.clicked() {
+                        open = Some((slot.puuid.clone(), slot.name.clone()));
+                    }
+                }
+                ui.add_space(10.0);
             }
-        }
-        let all: Vec<&Slot> = s.team.iter().chain(s.enemies.iter()).filter(|x| !x.puuid.is_empty()).collect();
-        if !all.is_empty() && s.search.is_none() {
-            section_title(ui, "Aktuelle Mitspieler");
-            for slot in all {
-                self.player_row(ui, s, slot, true);
+            if let Some((p, n)) = open {
+                self.open_player(&p, &n, None);
             }
         }
     }
