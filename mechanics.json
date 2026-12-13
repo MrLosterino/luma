@@ -502,36 +502,93 @@
       "source": "meta.rs PRIOR_GAMES (win rate pulled toward the mode average)"
     },
     {
-      "name": "tier S above mode average",
+      "name": "tier S+ top share of list",
       "group": "meta",
-      "value": 4.0,
-      "unit": "percentage points",
+      "value": 0.05,
+      "unit": "share of rated champions (cumulative)",
       "estimated": true,
-      "source": "meta.rs TIER_EDGES"
+      "source": "meta.rs TIER_SHARES"
     },
     {
-      "name": "tier A above mode average",
+      "name": "tier S top share of list",
+      "group": "meta",
+      "value": 0.17,
+      "unit": "share of rated champions (cumulative)",
+      "estimated": true,
+      "source": "meta.rs TIER_SHARES"
+    },
+    {
+      "name": "tier A top share of list",
+      "group": "meta",
+      "value": 0.4,
+      "unit": "share of rated champions (cumulative)",
+      "estimated": true,
+      "source": "meta.rs TIER_SHARES"
+    },
+    {
+      "name": "tier B top share of list",
+      "group": "meta",
+      "value": 0.65,
+      "unit": "share of rated champions (cumulative)",
+      "estimated": true,
+      "source": "meta.rs TIER_SHARES"
+    },
+    {
+      "name": "tier C top share of list",
+      "group": "meta",
+      "value": 0.85,
+      "unit": "share of rated champions (cumulative)",
+      "estimated": true,
+      "source": "meta.rs TIER_SHARES (rest is D)"
+    },
+    {
+      "name": "tier score popularity weight",
+      "group": "meta",
+      "value": 1.0,
+      "unit": "percentage points per doubling of games vs list average",
+      "estimated": true,
+      "source": "meta.rs PICK_WEIGHT"
+    },
+    {
+      "name": "tier score popularity cap",
       "group": "meta",
       "value": 1.5,
-      "unit": "percentage points",
+      "unit": "doublings",
       "estimated": true,
-      "source": "meta.rs TIER_EDGES"
+      "source": "meta.rs rank"
     },
     {
-      "name": "tier C below mode average",
+      "name": "tier count",
       "group": "meta",
-      "value": -1.5,
-      "unit": "percentage points",
-      "estimated": true,
-      "source": "meta.rs TIER_EDGES"
+      "value": 6,
+      "unit": "tiers",
+      "source": "meta.rs TIERS (S+, S, A, B, C, D)"
     },
     {
-      "name": "tier D below mode average",
+      "name": "kluft roles",
       "group": "meta",
-      "value": -4.0,
-      "unit": "percentage points",
-      "estimated": true,
-      "source": "meta.rs TIER_EDGES"
+      "value": "Top, Jungle, Mid, ADC, Support",
+      "source": "meta.rs ROLE_NAMES"
+    },
+    {
+      "name": "all-roles tier source",
+      "group": "meta",
+      "value": "tier of the champion's main role",
+      "source": "meta.rs tier_list"
+    },
+    {
+      "name": "smite spell id means jungle",
+      "group": "meta",
+      "value": 11,
+      "unit": "spell id",
+      "source": "stats.rs SMITE, assign_roles"
+    },
+    {
+      "name": "team size for role assignment",
+      "group": "meta",
+      "value": 5,
+      "unit": "players",
+      "source": "stats.rs assign_roles"
     },
     {
       "name": "augment minimum games",

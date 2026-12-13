@@ -669,3 +669,13 @@ zu wenige Spiele in diesem Modus	too few games in this mode
 gerade eben	just now
 Wird laufend aktualisiert (zuletzt {}) · Spiele der letzten {} Tage	Kept up to date (last {}) · games of the last {} days
 Sammelt gleich neue Spiele …	Collecting new games shortly …
+({} % Siegquote)	({} % win rate)
+Kluft-Spiele mit bekannter Rolle: {}	Rift games with a known role: {}
+Stufe in der Hauptrolle {}	Tier in main role {}
+Hauptrolle {}	Main role {}
+zu wenige Spiele in dieser Rolle	too few games in this role
+Noch keine Spiele mit dieser Rolle – die Liste füllt sich mit jedem Kluft-Spiel.	No games in this role yet – the list fills up with every Rift game.
+Stufen gehen nach Platz in der Liste (etwa 5 % S+, 12 % S, 23 % A, 25 % B, 20 % C, 15 % D). Unter „Alle Rollen“ steht jeder Champion mit der Stufe seiner Hauptrolle.	Tiers follow the place in the list (about 5 % S+, 12 % S, 23 % A, 25 % B, 20 % C, 15 % D). Under “All roles” every champion shows the tier of its main role.
+Stufe nach Platz: etwa 5 % S+, 12 % S, 23 % A, 25 % B, 20 % C, 15 % D – jeder Champion in seiner Hauptrolle	Tier by place: about 5 % S+, 12 % S, 23 % A, 25 % B, 20 % C, 15 % D – each champion in its main role
+Stufe nach Platz: etwa 5 % S+, 12 % S, 23 % A, 25 % B, 20 % C, 15 % D	Tier by place: about 5 % S+, 12 % S, 23 % A, 25 % B, 20 % C, 15 % D
+Wertung: Siegquote (bei wenigen Spielen zum Schnitt hin geglättet) plus etwas Beliebtheit. Die Stufe kommt vom Platz in der Liste, nicht von festen Grenzen.	Score: win rate (pulled towards the average for few games) plus a little popularity. The tier comes from the place in the list, not from fixed limits.

@@ -374,7 +374,9 @@ impl ItemDb {
                 if p.champion == 0 || p.items.is_empty() || !self.seen.insert(format!("{}:{}", d.game_id, p.champion)) {
                     continue;
                 }
-                self.samples.push(BuildSample { c: p.champion, w: t.win, i: p.items.clone(), g: group.clone(), a: p.augments.clone(), p: None, t: d.created_ms });
+                // Rolle nur auf der Kluft (für die Tier-Listen je Lane)
+                let role = if group == "SR" { p.position.map(|x| x as u8) } else { None };
+                self.samples.push(BuildSample { c: p.champion, w: t.win, i: p.items.clone(), g: group.clone(), a: p.augments.clone(), p: role, t: d.created_ms });
                 n += 1;
             }
         }

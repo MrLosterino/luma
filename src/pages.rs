@@ -9,8 +9,9 @@ use crate::meta;
 use crate::news::{self, Article, Block, NewsItem};
 use std::rc::Rc;
 
-/// Farben der Stufen S, A, B, C, D.
-pub const TIER_COLORS: [Color32; 5] = [
+/// Farben der Stufen S+, S, A, B, C, D.
+pub const TIER_COLORS: [Color32; 6] = [
+    Color32::from_rgb(0xff, 0x6b, 0x7d),
     Color32::from_rgb(0xf2, 0xb5, 0x3a),
     Color32::from_rgb(0x2f, 0xc4, 0xa8),
     Color32::from_rgb(0x5b, 0x8d, 0xef),
@@ -44,7 +45,7 @@ pub struct NewsData {
 #[derive(Default)]
 pub struct MetaUi {
     pub tier_mode: usize,
-    tier_role: Option<u8>,
+    pub tier_role: Option<u8>,
     tier_search: String,
     pub tier_sel: Option<i64>,
     /// Champion-Seite: gewählter Champion und Modus, Suchtext, zwischengespeicherte Zahlen.
@@ -55,6 +56,8 @@ pub struct MetaUi {
     pub champ_list_mode: usize,
     /// Sortierung der Champion-Liste: 0 Stufe, 1 Siegquote, 2 Spiele, 3 Name.
     pub champ_sort: usize,
+    /// Rollen-Filter der Champion-Liste auf der Kluft (0 Top … 4 Support).
+    pub champ_role: Option<u8>,
     /// Modus-Filter schon einmal gesetzt (beim ersten Öffnen: Modus des Spiels bzw. mit den meisten Daten).
     pub champ_list_init: bool,
     pub champ_counts: Option<((usize, usize), Rc<super::champs::ChampCounts>)>,
@@ -128,9 +131,10 @@ fn pill_tabs(ui: &mut Ui, key: &str, labels: &[&str], sel: &mut usize) -> bool {
 
 /// Kleine Stufen-Plakette (S, A, …).
 fn tier_badge(p: &egui::Painter, rect: Rect, tier: usize) {
-    let col = TIER_COLORS[tier.min(4)];
-    p.rect_filled(rect, CornerRadius::same((rect.height() * 0.3) as u8), col);
-    p.text(rect.center(), Align2::CENTER_CENTER, tr(&(meta::TIERS[tier.min(4)])), FontId::proportional(rect.height() * 0.62), BG);
+    let t = tier.min(meta::TIERS.len() - 1);
+    p.rect_filled(rect, CornerRadius::same((rect.height() * 0.3) as u8), TIER_COLORS[t]);
+    let size = if meta::TIERS[t].len() > 1 { 0.5 } else { 0.62 };
+    p.text(rect.center(), Align2::CENTER_CENTER, meta::TIERS[t], FontId::proportional(rect.height() * size), BG);
 }
 
 fn wr_col(wr: f64) -> Color32 {
@@ -170,7 +174,7 @@ impl App {
             ui.add(egui::TextEdit::singleline(&mut self.meta.tier_search).hint_text(tr("Champion suchen …")).desired_width(220.0));
             if group == "SR" {
                 ui.add_space(8.0);
-                let roles = ["Alle", "Top", "Jungle", "Mid", "Bot", "Support"];
+                let roles = ["Alle Rollen", "Top", "Jungle", "Mid", "ADC", "Support"];
                 let mut r = self.meta.tier_role.map(|x| x as usize + 1).unwrap_or(0);
                 if pill_tabs(ui, "tierrole", &roles, &mut r) {
                     self.meta.tier_role = if r == 0 { None } else { Some(r as u8 - 1) };
@@ -181,6 +185,12 @@ impl App {
         let list = self.tier_data(s, mode, role);
         ui.add_space(4.0);
         ui.label(rt(format!("{} · Ø {:.1} % Siegquote · ab {} Spielen", list.source, list.mean, meta::MIN_TIER_GAMES)).size(12.0).color(MUTED));
+        ui.label(rt(if group == "SR" && role.is_none() {
+            "Stufe nach Platz: etwa 5 % S+, 12 % S, 23 % A, 25 % B, 20 % C, 15 % D – jeder Champion in seiner Hauptrolle"
+        } else {
+            "Stufe nach Platz: etwa 5 % S+, 12 % S, 23 % A, 25 % B, 20 % C, 15 % D"
+        }).size(11.5).color(MUTED))
+        .on_hover_text(tr("Wertung: Siegquote (bei wenigen Spielen zum Schnitt hin geglättet) plus etwas Beliebtheit. Die Stufe kommt vom Platz in der Liste, nicht von festen Grenzen."));
         ui.add_space(10.0);
         if let Some(c) = self.meta.tier_sel {
             let row = list.rows.iter().find(|r| r.champion == c).cloned();
@@ -197,7 +207,7 @@ impl App {
         }
         let q = self.meta.tier_search.trim().to_lowercase();
         let mut shown = 0;
-        for tier in 0..5 {
+        for tier in 0..meta::TIERS.len() {
             let rows: Vec<meta::TierRow> = list
                 .rows
                 .iter()
@@ -267,6 +277,9 @@ impl App {
                 ui.spacing_mut().item_spacing.x = 4.0;
                 ui.label(rt(format!("{:.1} %", r.winrate())).size(11.5).color(wr_col(r.winrate())));
                 ui.label(rt(format!("· {} Sp.", r.games)).size(11.0).color(MUTED));
+                if let Some(ro) = r.role.filter(|_| self.meta.tier_role.is_none()) {
+                    ui.label(rt(format!("· {}", tr(meta::ROLE_NAMES[ro as usize % 5]))).size(11.0).color(MUTED));
+                }
             });
         });
         if resp.clicked() {

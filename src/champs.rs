@@ -24,6 +24,12 @@ pub struct ChampCounts {
     pub counts: [HashMap<i64, (u32, u32)>; 4],
     pub tiers: [HashMap<i64, usize>; 4],
     pub samples: [u32; 4],
+    /// Kluft je Rolle (Top … Support): Spiele/Siege, Stufe und Spieler-Spiele mit dieser Rolle.
+    pub roles: [HashMap<i64, (u32, u32)>; 5],
+    pub role_tiers: [HashMap<i64, usize>; 5],
+    pub role_samples: [u32; 5],
+    /// Hauptrolle je Champion auf der Kluft (aus der die Stufe in „alle Rollen“ stammt).
+    pub main_role: HashMap<i64, u8>,
 }
 
 fn db_key(db: &crate::builds::ItemDb) -> (usize, usize) {
@@ -44,7 +50,17 @@ impl App {
             let (counts, _) = meta::champion_counts(&db, g, None);
             d.samples[i] = counts.values().map(|v| v.0).sum();
             d.counts[i] = counts;
-            d.tiers[i] = meta::tier_list(&db, g, None).rows.into_iter().map(|r| (r.champion, r.tier)).collect();
+            let list = meta::tier_list(&db, g, None);
+            if *g == "SR" {
+                d.main_role = list.rows.iter().filter_map(|r| r.role.map(|x| (r.champion, x))).collect();
+            }
+            d.tiers[i] = list.rows.into_iter().map(|r| (r.champion, r.tier)).collect();
+        }
+        for r in 0..5u8 {
+            let (counts, _) = meta::champion_counts(&db, "SR", Some(r));
+            d.role_samples[r as usize] = counts.values().map(|v| v.0).sum();
+            d.roles[r as usize] = counts;
+            d.role_tiers[r as usize] = meta::tier_list(&db, "SR", Some(r)).rows.into_iter().map(|x| (x.champion, x.tier)).collect();
         }
         let d = Rc::new(d);
         self.meta.champ_counts = Some((key, d.clone()));
@@ -153,6 +169,28 @@ impl App {
         if let Some(m) = new_lm {
             self.meta.champ_list_mode = m;
         }
+        // Kluft: Rollen-Filter (Top, Jungle, Mid, ADC, Support) – jede Rolle mit eigener Tier-Liste
+        let role = if self.meta.champ_list_mode.min(4) == 1 { self.meta.champ_role.filter(|r| *r < 5) } else { None };
+        if lm == 1 {
+            ui.add_space(8.0);
+            let rlabels: Vec<String> = std::iter::once(tr("Alle Rollen")).chain(meta::ROLE_NAMES.iter().map(|x| tr(*x))).collect();
+            let rwidths: Vec<f32> = rlabels.iter().map(|l| ui.painter().layout_no_wrap(l.clone(), FontId::proportional(12.5), TEXT).size().x + 26.0).collect();
+            let rtotal = rwidths.iter().sum::<f32>() + 6.0 * (rwidths.len() - 1) as f32;
+            let cur = role.map_or(0, |r| r as usize + 1);
+            let mut new_role = None;
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                ui.add_space(((avail - rtotal) / 2.0).max(0.0));
+                for (i, l) in rlabels.iter().enumerate() {
+                    if self.mode_pill(ui, l, rwidths[i], i == cur, 30 + i) {
+                        new_role = Some(i);
+                    }
+                }
+            });
+            if let Some(r) = new_role {
+                self.meta.champ_role = if r == 0 { None } else { Some(r as u8 - 1) };
+            }
+        }
         // Sortierung: Stufe (Rang), Siegquote, Spiele, Name
         ui.add_space(8.0);
         let so = self.meta.champ_sort.min(3);
@@ -179,6 +217,10 @@ impl App {
         // wie viele Spieler-Spiele LUMA je Modus kennt
         ui.add_space(6.0);
         let known: Vec<String> = (0..4).map(|i| format!("{} {}", tr(MODE_SHORT[i]), data.samples[i])).collect();
+        let role_line = (lm == 1).then(|| {
+            let per: Vec<String> = (0..5).map(|r| format!("{} {}", tr(meta::ROLE_NAMES[r]), data.role_samples[r])).collect();
+            tr(format!("Kluft-Spiele mit bekannter Rolle: {}", per.join(" · ")))
+        });
         let fresh = if s.counters.crawl_rounds > 0 {
             let mins = ((crate::history::now_ms() - s.counters.last_crawl_ms).max(0) / 60_000) as u64;
             let when = if mins == 0 { tr("gerade eben") } else { tr(format!("vor {mins} min")) };
@@ -190,14 +232,23 @@ impl App {
             ui.label(rt(fresh.clone()).size(11.5).color(MUTED));
             ui.label(rt(format!("Spieler-Spiele je Modus: {}", known.join(" · "))).size(11.5).color(MUTED))
                 .on_hover_text(tr("LUMA lädt ganze Spiele (alle Modi) aus den Verläufen der Spieler, die es sieht – du, Mit- und Gegenspieler, gesuchte Spieler. Jedes Spiel bringt die Builds von zehn Spielern."));
+            if let Some(l) = &role_line {
+                ui.label(rt(l.clone()).size(11.5).color(MUTED)).on_hover_text(tr(
+                    "Stufen gehen nach Platz in der Liste (etwa 5 % S+, 12 % S, 23 % A, 25 % B, 20 % C, 15 % D). Unter „Alle Rollen“ steht jeder Champion mit der Stufe seiner Hauptrolle.",
+                ));
+            }
         });
         // Champions: gefiltert, meistgespielte (im gewählten Modus, sonst in allen) zuerst
         let q = ddragon::normalize(&self.meta.champ_search);
         let mut champs: Vec<(i64, String, u32, u32, Option<usize>)> = ddragon::with(|d| d.champions.values().map(|c| (c.key, c.name.clone())).collect::<Vec<_>>())
             .into_iter()
             .filter(|(_, n)| q.is_empty() || ddragon::normalize(n).contains(&q))
+            .filter(|(k, _)| role.is_none_or(|r| data.roles[r as usize].contains_key(k)))
             .map(|(k, n)| {
-                if lm == 0 {
+                if let Some(r) = role {
+                    let (g, w) = data.roles[r as usize].get(&k).copied().unwrap_or((0, 0));
+                    (k, n, g, w, data.role_tiers[r as usize].get(&k).copied())
+                } else if lm == 0 {
                     // alle Modi: Spiele zusammen, Stufe aus dem Modus, in dem er am meisten gespielt wird
                     let (g, w) = data.counts.iter().filter_map(|m| m.get(&k)).fold((0, 0), |a, v| (a.0 + v.0, a.1 + v.1));
                     let main = (0..4).max_by_key(|i| data.counts[*i].get(&k).map_or(0, |v| v.0)).filter(|i| data.counts[*i].contains_key(&k));
@@ -261,12 +312,13 @@ impl App {
                             Some(t) => {
                                 ui.label(RichText::new(format!("{}-{}", meta::TIERS[t], tr("Stufe"))).size(20.0).strong().color(super::pages::TIER_COLORS[t]));
                                 if !rates.is_empty() {
-                                    ui.label(rt(format!("({lo:.1}–{hi:.1} % Siegquote)")).size(12.5).color(MUTED));
+                                    let range = if (hi - lo).abs() < 0.05 { format!("{lo:.1}") } else { format!("{lo:.1}–{hi:.1}") };
+                                    ui.label(rt(format!("({range} % Siegquote)")).size(12.5).color(MUTED));
                                 }
                             }
                             None => {
                                 ui.label(rt("Noch ohne Stufe").size(18.0).strong().color(SUB));
-                                ui.label(rt("zu wenige Spiele in diesem Modus").size(12.5).color(MUTED));
+                                ui.label(rt(if role.is_some() { "zu wenige Spiele in dieser Rolle" } else { "zu wenige Spiele in diesem Modus" }).size(12.5).color(MUTED));
                             }
                         }
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -279,7 +331,8 @@ impl App {
                         ui.set_width(w);
                         ui.spacing_mut().item_spacing = vec2(6.0, 8.0);
                         for (k, _, g, wins, t) in members {
-                            if self.champ_cell(ui, *k, *g, *wins, *t, idx) {
+                            let main = if lm == 1 && role.is_none() { data.main_role.get(k).copied() } else { None };
+                            if self.champ_cell(ui, *k, *g, *wins, *t, main, idx) {
                                 open = Some(*k);
                             }
                             idx += 1;
@@ -301,7 +354,8 @@ impl App {
             });
         }
         if champs.is_empty() {
-            ui.vertical_centered(|ui| ui.label(rt("Kein Champion gefunden.").color(MUTED)));
+            let msg = if role.is_some() && q.is_empty() { "Noch keine Spiele mit dieser Rolle – die Liste füllt sich mit jedem Kluft-Spiel." } else { "Kein Champion gefunden." };
+            ui.vertical_centered(|ui| ui.label(rt(msg).color(MUTED)));
         }
         if let Some(c) = open {
             self.open_champ(c);
@@ -338,7 +392,9 @@ impl App {
             p.rect_stroke(rect, CornerRadius::same(15), Stroke::new(1.2, alpha(ACCENT_LIGHT, (s * 170.0) as u8)), egui::StrokeKind::Inside);
         }
         p.text(rect.center(), Align2::CENTER_CENTER, label, FontId::proportional(12.5), lerp_color(SUB, TEXT, s.max(hv)));
-        if i >= 10 {
+        if i >= 30 {
+            self.drawn.champ_roles += 1;
+        } else if i >= 10 {
             self.drawn.champ_sorts += 1;
         } else {
             self.drawn.champ_pills += 1;
@@ -347,12 +403,16 @@ impl App {
     }
 
     /// Kompakte Zelle der Stufen-Ansicht: Bild mit Rahmen in der Stufenfarbe, Name, Siegquote.
-    fn champ_cell(&mut self, ui: &mut Ui, champ: i64, games: u32, wins: u32, tier: Option<usize>, idx: usize) -> bool {
+    #[allow(clippy::too_many_arguments)]
+    fn champ_cell(&mut self, ui: &mut Ui, champ: i64, games: u32, wins: u32, tier: Option<usize>, main_role: Option<u8>, idx: usize) -> bool {
         let name = ddragon::champion_name(champ);
         let wr = if games > 0 { wins as f32 * 100.0 / games as f32 } else { 0.0 };
         let t = self.appear_late(ui, ("champcell", champ), idx.min(40) as f64 * 0.008, 0.3);
         let (rect, resp) = ui.allocate_exact_size(vec2(70.0, 98.0), Sense::click());
-        let tip = if games > 0 { format!("{name}\n{wr:.1} % {} · {}", tr("Siegquote"), tr(format!("{games} Spiele"))) } else { format!("{name}\n{}", tr("noch keine Spiele")) };
+        let mut tip = if games > 0 { format!("{name}\n{wr:.1} % {} · {}", tr("Siegquote"), tr(format!("{games} Spiele"))) } else { format!("{name}\n{}", tr("noch keine Spiele")) };
+        if let Some(r) = main_role {
+            tip += &format!("\n{}", tr(format!("Stufe in der Hauptrolle {}", tr(meta::ROLE_NAMES[r as usize % 5]))));
+        }
         let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tip);
         let h = ui.ctx().animate_bool_with_time(resp.id.with("h"), resp.hovered(), 0.12);
         let r = rect.translate(vec2(0.0, (1.0 - t) * 6.0 - h * 2.0));
@@ -365,7 +425,7 @@ impl App {
         c.add_space(5.0);
         let initials: String = name.chars().filter(|x| x.is_alphabetic()).take(2).collect();
         let ir = self.icon(&mut c, &format!("champ_{champ}"), ddragon::champion_icon_url(champ), 50.0, &initials);
-        let col = tier.map_or(alpha(MUTED, 90), |x| super::pages::TIER_COLORS[x.min(4)]);
+        let col = tier.map_or(alpha(MUTED, 90), |x| super::pages::TIER_COLORS[x.min(meta::TIERS.len() - 1)]);
         c.painter().rect_stroke(ir.rect.expand(1.0), CornerRadius::same(7), Stroke::new(2.0, col), egui::StrokeKind::Outside);
         c.add_space(3.0);
         c.add(egui::Label::new(RichText::new(name).size(10.5).color(SUB)).truncate());
@@ -449,7 +509,10 @@ impl App {
                         ui.spacing_mut().item_spacing.y = 2.0;
                         ui.label(rt(ddragon::champion_name(champ)).size(26.0).strong().color(TEXT));
                         if let Some(c) = &info {
-                            let tags: Vec<String> = c.tags.iter().map(|x| tr(class_de(x))).collect();
+                            let mut tags: Vec<String> = c.tags.iter().map(|x| tr(class_de(x))).collect();
+                            if let Some(r) = data.main_role.get(&champ).filter(|_| mode == 0) {
+                                tags.push(tr(format!("Hauptrolle {}", tr(meta::ROLE_NAMES[*r as usize % 5]))));
+                            }
                             ui.label(RichText::new(tags.join(" · ")).size(12.5).color(MUTED));
                         }
                         ui.label(rt(format!("Build für {}", tr(MODE_SHORT[mode]))).size(12.5).color(SUB));
@@ -732,9 +795,10 @@ fn item_group(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui)) {
 
 /// Stufen-Plakette (S, A, …) in der Stufenfarbe.
 fn tier_badge_at(p: &egui::Painter, rect: Rect, tier: usize) {
-    let col = super::pages::TIER_COLORS[tier.min(4)];
+    let tier = tier.min(meta::TIERS.len() - 1);
+    let col = super::pages::TIER_COLORS[tier];
     p.rect_filled(rect, CornerRadius::same((rect.height() * 0.3) as u8), col);
-    p.text(rect.center(), Align2::CENTER_CENTER, meta::TIERS[tier.min(4)], FontId::proportional(rect.height() * 0.62), BG);
+    p.text(rect.center(), Align2::CENTER_CENTER, meta::TIERS[tier], FontId::proportional(rect.height() * if meta::TIERS[tier].len() > 1 { 0.5 } else { 0.62 }), BG);
 }
 
 /// Klassen aus Data Dragon auf Deutsch.

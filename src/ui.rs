@@ -144,6 +144,8 @@ pub struct DrawStats {
     pub champ_pills: usize,
     /// Sortier-Knöpfe und ob die ersten Kacheln wirklich nach Stufe sortiert sind.
     pub champ_sorts: usize,
+    /// Rollen-Knöpfe der Champion-Liste (nur Kluft).
+    pub champ_roles: usize,
     pub champ_sorted: bool,
     /// Champion-Seite: Hinweis „Build aus anderem Modus“ gezeigt.
     pub champ_borrowed: bool,
@@ -896,8 +898,11 @@ impl App {
             };
             if let Some(p) = target.filter(|p| *p != self.page) {
                 self.page = p;
+                // LUMA_SHOT_ROLE=0…4: Rollen-Filter der Kluft (Top … Support)
+                let shot_role = std::env::var("LUMA_SHOT_ROLE").ok().and_then(|t| t.parse::<u8>().ok()).filter(|r| *r < 5);
                 if p == Page::TierList {
                     self.meta.tier_mode = std::env::var("LUMA_SHOT_TAB").ok().and_then(|t| t.parse().ok()).unwrap_or(0);
+                    self.meta.tier_role = shot_role;
                 }
                 if p == Page::Build && std::env::var("LUMA_SHOT_SEL").is_err() {
                     // Champion-Liste: Modus-Filter aus LUMA_SHOT_TAB, Sortierung aus LUMA_SHOT_SORT
@@ -906,6 +911,7 @@ impl App {
                         self.meta.champ_list_init = true;
                     }
                     self.meta.champ_sort = std::env::var("LUMA_SHOT_SORT").ok().and_then(|t| t.parse().ok()).unwrap_or(0).min(3);
+                    self.meta.champ_role = shot_role;
                 }
                 if p == Page::Tft {
                     self.meta.tft_tab = std::env::var("LUMA_SHOT_TAB").ok().and_then(|t| t.parse().ok()).unwrap_or(0);

@@ -203,7 +203,7 @@ impl MockClient {
             let deaths = rng.next() % 9;
             let kills = rng.next() % 14 + if win { 3 } else { 0 };
             let assists = rng.next() % 18 + 2;
-            let mayhem = rng.next() % 10 < 7;
+            let mayhem = rng.next() % 10 < 5;
             let items = item_pool(champ, &mut rng);
             // eigenes Konto: gemischte Warteschlangen, damit das Profil Rollen und Ränge zeigt
             let queue = if i == 0 {
@@ -211,7 +211,7 @@ impl MockClient {
             } else if mayhem {
                 2400
             } else {
-                [420, 450, 1700][g % 3]
+                [420, 440, 450, 420, 1700][g % 5]
             };
             let mode = match queue { 2400 => "KIWI", 450 => "ARAM", 1700 => "CHERRY", _ => "CLASSIC" };
             let (lane, role) = demo_lane(champ);
@@ -271,6 +271,11 @@ impl MockClient {
         let mut parts = Vec::new();
         let mut idents = Vec::new();
         let mut used = vec![own["championId"].as_i64().unwrap_or(0)];
+        // Kluft: jeder Spieler hat eine Rolle; die eigene steht im eigenen Spiel
+        let rift = matches!(mine["queueId"].as_i64(), Some(400 | 420 | 430 | 440 | 490));
+        let own_role = DEMO_LANES.iter().position(|l| l.0 == own["timeline"]["lane"].as_str().unwrap_or("") && l.1 == own["timeline"]["role"].as_str().unwrap_or("")).unwrap_or(1);
+        let mut team_roles: Vec<usize> = (0..5).filter(|r| *r != own_role).collect();
+        team_roles.insert(0, own_role);
         for slot in 0..10usize {
             let team = if slot < 5 { 100 } else { 200 };
             let pid = slot as i64 + 1;
@@ -278,12 +283,27 @@ impl MockClient {
                 (owner, own.clone())
             } else {
                 let j = others[slot - 1];
+                let team_win = (team == 100) == win;
+                let role = if slot < 5 { team_roles[slot] } else { slot - 5 };
                 let mut champ = PLAYERS[(j + g) % 10].champion;
+                if rift {
+                    // je Rolle aus einem Pool; Sieger-Teams ziehen etwas öfter starke Champions
+                    let pool = &DEMO_ROLE_POOL[role];
+                    let mut pick = || loop {
+                        let c = pool[(rng.next() % pool.len() as u64) as usize];
+                        if !used.contains(&c) {
+                            break c;
+                        }
+                    };
+                    let (a, b) = (pick(), pick());
+                    let better = if demo_strength(a) >= demo_strength(b) { a } else { b };
+                    let worse = if better == a { b } else { a };
+                    champ = if (seed(&format!("bias-{game_id}-{slot}")) % 100) < 45 { if team_win { better } else { worse } } else { a };
+                }
                 while used.contains(&champ) {
                     champ = [1, 22, 51, 64, 86, 99, 157, 236, 266, 350, 497, 555][(rng.next() % 12) as usize];
                 }
                 used.push(champ);
-                let team_win = (team == 100) == win;
                 let mut st = json!({
                     "win": team_win, "kills": rng.next() % 12 + if team_win { 2 } else { 0 }, "deaths": rng.next() % 10,
                     "assists": rng.next() % 16 + 1, "totalMinionsKilled": 20 + rng.next() % 200, "neutralMinionsKilled": rng.next() % 20,
@@ -294,8 +314,15 @@ impl MockClient {
                 if mine["queueId"].as_i64() == Some(2400) {
                     demo_augments(&mut st, &format!("aug-{game_id}-{slot}"));
                 }
-                let spell2 = [14, 12, 7, 3][(rng.next() % 4) as usize];
-                (j, json!({"championId": champ, "spell1Id": 4, "spell2Id": spell2, "stats": st}))
+                let spell2 = if rift && role == 1 { 11 } else { [14, 12, 7, 3][(rng.next() % 4) as usize] };
+                let mut pj = json!({"championId": champ, "spell1Id": 4, "spell2Id": spell2, "stats": st});
+                if rift {
+                    pj["timeline"] = json!({"lane": DEMO_LANES[role].0, "role": DEMO_LANES[role].1});
+                    if role == 4 {
+                        pj["stats"]["totalMinionsKilled"] = json!(15 + rng.next() % 40);
+                    }
+                }
+                (j, pj)
             };
             let k = p["stats"]["kills"].as_i64().unwrap_or(0);
             p["participantId"] = json!(pid);
@@ -354,15 +381,26 @@ impl MockClient {
 /// So viele Spiele hat jeder Demo-Spieler.
 const DEMO_GAMES: usize = 40;
 
+/// Champions je Rolle in den erfundenen Kluft-Spielen (Top, Jungle, Mid, ADC, Support).
+const DEMO_ROLE_POOL: [[i64; 12]; 5] = [
+    [86, 17, 266, 122, 24, 114, 58, 875, 92, 54, 23, 36],
+    [64, 11, 121, 104, 59, 120, 876, 254, 233, 76, 19, 28],
+    [103, 157, 238, 99, 1, 134, 112, 7, 517, 245, 84, 61],
+    [222, 51, 22, 236, 21, 81, 145, 202, 498, 67, 96, 29],
+    [412, 25, 89, 555, 497, 350, 117, 40, 53, 147, 16, 37],
+];
+/// `timeline.lane`/`timeline.role` je Rolle (wie im Client).
+const DEMO_LANES: [(&str, &str); 5] = [("TOP", "SOLO"), ("JUNGLE", "NONE"), ("MIDDLE", "SOLO"), ("BOTTOM", "DUO_CARRY"), ("BOTTOM", "DUO_SUPPORT")];
+
 /// Rolle eines Demo-Champions (wie `timeline.lane`/`timeline.role` im Client).
 fn demo_lane(champ: i64) -> (&'static str, &'static str) {
-    match champ {
-        103 | 157 | 238 | 99 | 1 => ("MIDDLE", "SOLO"),
-        222 | 51 | 22 | 236 => ("BOTTOM", "DUO_CARRY"),
-        412 | 25 | 89 | 555 | 497 | 350 => ("BOTTOM", "DUO_SUPPORT"),
-        86 | 17 | 266 => ("TOP", "SOLO"),
-        _ => ("JUNGLE", "NONE"),
-    }
+    let r = DEMO_ROLE_POOL.iter().position(|p| p.contains(&champ)).unwrap_or(1);
+    DEMO_LANES[r]
+}
+
+/// Erfundene Stärke eines Demo-Champions (0–99), damit die Demo-Tier-Listen Unterschiede zeigen.
+fn demo_strength(champ: i64) -> u64 {
+    seed(&format!("strength-{champ}")) % 100
 }
 
 /// Vier Augmente (Demo), aus echten Mayhem-Augment-Kennungen.

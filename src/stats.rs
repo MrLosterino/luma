@@ -185,6 +185,74 @@ pub fn position_of(lane: &str, role: &str) -> Option<usize> {
     }
 }
 
+/// Rolle eines Spielers aus einem Spiel des Clients: zuerst `teamPosition`/`individualPosition`
+/// (falls vorhanden), sonst `timeline.lane`/`timeline.role`.
+pub fn position_in(p: &Value) -> Option<usize> {
+    for k in ["teamPosition", "individualPosition"] {
+        let v = p[k].as_str().or_else(|| p["stats"][k].as_str()).unwrap_or("");
+        let r = match v {
+            "TOP" => Some(0),
+            "JUNGLE" => Some(1),
+            "MIDDLE" | "MID" => Some(2),
+            "BOTTOM" | "BOT" | "ADC" | "CARRY" => Some(3),
+            "UTILITY" | "SUPPORT" => Some(4),
+            _ => None,
+        };
+        if r.is_some() {
+            return r;
+        }
+    }
+    position_of(p["timeline"]["lane"].as_str().unwrap_or(""), p["timeline"]["role"].as_str().unwrap_or(""))
+}
+
+/// Beschwörerzauber „Zerschmettern“ (nur im Jungle sinnvoll).
+pub const SMITE: i64 = 11;
+
+/// Verteilt die fünf Rollen eines Kluft-Teams. Die Angaben des Clients sind nicht immer
+/// eindeutig (zwei „Bottom“, fehlende Lane), darum: wer Zerschmettern hat, spielt Jungle;
+/// doppelte Rollen behält der mit mehr Vasallen (bei zwei Bottom wird der mit weniger
+/// Vasallen Support); bleibt genau eine Rolle frei, bekommt sie der letzte ohne Rolle.
+/// Spieler, deren Rolle sich nicht sicher ergibt, bleiben ohne.
+pub fn assign_roles(players: &mut [BoardPlayer]) {
+    if players.len() != 5 {
+        for p in players.iter_mut() {
+            p.position = None;
+        }
+        return;
+    }
+    let smite = |p: &BoardPlayer| p.spells.0 == SMITE || p.spells.1 == SMITE;
+    if players.iter().filter(|p| smite(p)).count() == 1 {
+        for p in players.iter_mut() {
+            if smite(p) {
+                p.position = Some(1);
+            } else if p.position == Some(1) {
+                p.position = None;
+            }
+        }
+    }
+    // zwei Bottom ohne Support: weniger Vasallen = Support
+    let bots: Vec<usize> = (0..5).filter(|i| players[*i].position == Some(3)).collect();
+    if bots.len() == 2 && !players.iter().any(|p| p.position == Some(4)) {
+        let low = if players[bots[0]].cs <= players[bots[1]].cs { bots[0] } else { bots[1] };
+        players[low].position = Some(4);
+    }
+    // doppelte Rollen: der mit den meisten Vasallen behält sie
+    for r in 0..5 {
+        let mut who: Vec<usize> = (0..5).filter(|i| players[*i].position == Some(r)).collect();
+        if who.len() > 1 {
+            who.sort_by_key(|i| std::cmp::Reverse(players[*i].cs));
+            for i in &who[1..] {
+                players[*i].position = None;
+            }
+        }
+    }
+    let free: Vec<usize> = (0..5).filter(|r| !players.iter().any(|p| p.position == Some(*r))).collect();
+    let open: Vec<usize> = (0..5).filter(|i| players[*i].position.is_none()).collect();
+    if free.len() == 1 && open.len() == 1 {
+        players[open[0]].position = Some(free[0]);
+    }
+}
+
 /// Warteschlangen auf der Kluft der Beschwörer (nur dort gibt es Rollen).
 pub fn is_rift(queue: i64) -> bool {
     matches!(queue, 400 | 420 | 430 | 440 | 490 | 700 | 830 | 840 | 850 | 870 | 880 | 890)
@@ -330,7 +398,8 @@ pub fn parse_game(g: &Value) -> Option<GameRow> {
         damage: i("totalDamageDealtToChampions"),
         champ_level: i("champLevel"),
         position: if is_rift(g["queueId"].as_i64().unwrap_or(0)) {
-            position_of(p["timeline"]["lane"].as_str().unwrap_or(""), p["timeline"]["role"].as_str().unwrap_or(""))
+            let sm = p["spell1Id"].as_i64() == Some(SMITE) || p["spell2Id"].as_i64() == Some(SMITE);
+            if sm { Some(1) } else { position_in(p) }
         } else {
             None
         },
@@ -466,6 +535,8 @@ pub struct BoardPlayer {
     pub spells: (i64, i64),
     /// Augmente (ARAM: Mayhem, Arena).
     pub augments: Vec<i64>,
+    /// Rolle auf der Kluft (0 Top … 4 Support), siehe [`assign_roles`].
+    pub position: Option<usize>,
 }
 
 impl BoardPlayer {
@@ -559,6 +630,7 @@ pub fn fetch_game(api: &dyn ClientApi, game_id: i64) -> Option<GameDetail> {
             items: (0..7).map(|n| i(&format!("item{n}"))).filter(|x| *x > 0).collect(),
             spells: (p["spell1Id"].as_i64().unwrap_or(0), p["spell2Id"].as_i64().unwrap_or(0)),
             augments: augments_of(s),
+            position: position_in(p),
         };
         let win = s.get("win").and_then(|x| x.as_bool());
         let idx = match teams.iter().position(|t| t.team_id == team_id) {
@@ -574,6 +646,17 @@ pub fn fetch_game(api: &dyn ClientApi, game_id: i64) -> Option<GameDetail> {
         teams[idx].players.push(bp);
     }
     teams.sort_by_key(|t| t.team_id);
+    // Rollen nur auf der Kluft (fünf gegen fünf)
+    let rift = is_rift(g["queueId"].as_i64().unwrap_or(0)) || (g["gameMode"].as_str() == Some("CLASSIC") && g["mapId"].as_i64().is_none_or(|m| m == 11));
+    for t in teams.iter_mut() {
+        if rift {
+            assign_roles(&mut t.players);
+        } else {
+            for p in t.players.iter_mut() {
+                p.position = None;
+            }
+        }
+    }
     if teams.iter().all(|t| t.players.is_empty()) {
         return None;
     }
@@ -585,4 +668,33 @@ pub fn fetch_game(api: &dyn ClientApi, game_id: i64) -> Option<GameDetail> {
         mode: g["gameMode"].as_str().unwrap_or("").to_string(),
         teams,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pl(pos: Option<usize>, cs: i64, smite: bool) -> BoardPlayer {
+        BoardPlayer { position: pos, cs, spells: (4, if smite { SMITE } else { 14 }), ..Default::default() }
+    }
+
+    #[test]
+    fn roles_from_unclear_client_data() {
+        // zwei Bottom ohne Support, Jungler ohne Lane aber mit Zerschmettern
+        let mut t = vec![pl(Some(0), 180, false), pl(None, 40, true), pl(Some(2), 190, false), pl(Some(3), 210, false), pl(Some(3), 30, false)];
+        assign_roles(&mut t);
+        let got: Vec<Option<usize>> = t.iter().map(|p| p.position).collect();
+        assert_eq!(got, vec![Some(0), Some(1), Some(2), Some(3), Some(4)]);
+        // eine Rolle doppelt, eine frei: der mit weniger Vasallen verliert sie, der letzte Platz wird ergänzt
+        let mut t = vec![pl(Some(0), 180, false), pl(Some(0), 120, false), pl(Some(1), 30, true), pl(Some(3), 210, false), pl(Some(4), 30, false)];
+        assign_roles(&mut t);
+        assert_eq!(t[0].position, Some(0));
+        assert_eq!(t[1].position, Some(2));
+        // Arena/ARAM-Teams (nicht fünf): keine Rollen
+        let mut t = vec![pl(Some(0), 1, false), pl(Some(1), 1, false)];
+        assign_roles(&mut t);
+        assert!(t.iter().all(|p| p.position.is_none()));
+        assert_eq!(position_in(&serde_json::json!({"teamPosition": "UTILITY"})), Some(4));
+        assert_eq!(position_in(&serde_json::json!({"timeline": {"lane": "BOTTOM", "role": "DUO_SUPPORT"}})), Some(4));
+    }
 }

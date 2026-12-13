@@ -13,9 +13,18 @@ use std::collections::HashMap;
 pub const MIN_TIER_GAMES: u32 = 3;
 /// Gewicht des Durchschnitts beim Glätten kleiner Stichproben (Spiele).
 pub const PRIOR_GAMES: f64 = 10.0;
-/// Abstand zur mittleren Siegquote (Prozentpunkte, geglättet) für S, A, B, C.
-pub const TIER_EDGES: [f64; 4] = [4.0, 1.5, -1.5, -4.0];
-pub const TIERS: [&str; 5] = ["S", "A", "B", "C", "D"];
+/// Stufen von oben nach unten.
+pub const TIERS: [&str; 6] = ["S+", "S", "A", "B", "C", "D"];
+/// Stufen nach Platz in der Liste (Anteil von oben, kumuliert) für S+, S, A, B, C; der Rest
+/// ist D. Also etwa 5 % S+, 12 % S, 23 % A, 25 % B, 20 % C, 15 % D – wie bei großen
+/// Tier-Listen, statt fester Siegquoten-Grenzen, die bei wenigen Daten kaum S vergeben.
+pub const TIER_SHARES: [f64; 5] = [0.05, 0.17, 0.40, 0.65, 0.85];
+/// Gewicht der Beliebtheit in der Wertung (Prozentpunkte je Verdopplung der Spiele gegenüber
+/// dem Schnitt der Liste, höchstens ±1,5 Verdopplungen) – oft gespielte Champions mit guter
+/// Siegquote stehen vor seltenen Glückstreffern.
+pub const PICK_WEIGHT: f64 = 1.0;
+/// Rollen auf der Kluft (Index = `BuildSample::p`).
+pub const ROLE_NAMES: [&str; 5] = ["Top", "Jungle", "Mid", "ADC", "Support"];
 /// Ab so vielen Spielen zählt ein Augment für einen Champion.
 pub const MIN_AUGMENT_GAMES: u32 = 1;
 /// Glättung der Augment-Siegquote zur Siegquote des Champions (Spiele).
@@ -29,10 +38,12 @@ pub struct TierRow {
     pub champion: i64,
     pub games: u32,
     pub wins: u32,
-    /// Geglättete Siegquote in Prozent.
+    /// Wertung: geglättete Siegquote in Prozent plus etwas Beliebtheit.
     pub score: f64,
-    /// 0 = S … 4 = D
+    /// 0 = S+ … 5 = D
     pub tier: usize,
+    /// Hauptrolle auf der Kluft (Liste „alle Rollen“), aus der die Stufe stammt.
+    pub role: Option<u8>,
 }
 
 impl TierRow {
@@ -85,23 +96,80 @@ pub fn champion_counts(db: &ItemDb, group: &str, role: Option<u8>) -> (HashMap<i
     (own, source)
 }
 
-pub fn tier_list(db: &ItemDb, group: &str, role: Option<u8>) -> TierList {
-    let (counts, source) = champion_counts(db, group, role);
+/// Stufe für einen Platz (0 = oben) in einer Liste mit `n` Champions (der Erste ist immer S+).
+pub fn tier_for_rank(rank: usize, n: usize) -> usize {
+    let p = rank as f64 / n.max(1) as f64;
+    TIER_SHARES.iter().position(|s| p < *s).unwrap_or(TIERS.len() - 1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tiers_follow_rank_not_fixed_edges() {
+        // 100 Champions mit sehr ähnlicher Siegquote: trotzdem gibt es S+ und S (nach Platz)
+        let counts: HashMap<i64, (u32, u32)> = (1..=100).map(|c| (c as i64, (40, 19 + (c % 4) as u32))).collect();
+        let list = rank(counts, String::new());
+        let mut d = [0usize; 6];
+        for r in &list.rows {
+            d[r.tier] += 1;
+        }
+        assert_eq!(d, [5, 12, 23, 25, 20, 15]);
+        assert!(list.rows.windows(2).all(|w| w[0].tier <= w[1].tier));
+        // kleine Listen: der Beste ist S+ und nie gleich dem Schlechtesten
+        assert_eq!(tier_for_rank(0, 1), 0);
+        assert!(tier_for_rank(0, 3) < tier_for_rank(2, 3));
+    }
+}
+
+/// Tier-Liste aus Spielen und Siegen je Champion: Wertung = geglättete Siegquote (kleine
+/// Stichproben rücken zum Schnitt) plus etwas Beliebtheit; die Stufe ergibt sich aus dem Platz.
+fn rank(counts: HashMap<i64, (u32, u32)>, source: String) -> TierList {
     let samples: u32 = counts.values().map(|v| v.0).sum();
     let wins: u32 = counts.values().map(|v| v.1).sum();
     let mean = if samples > 0 { wins as f64 / samples as f64 } else { 0.5 };
-    let mut rows: Vec<TierRow> = counts
+    let rated: Vec<(i64, u32, u32)> = counts.into_iter().filter(|(c, (g, _))| *c > 0 && *g >= MIN_TIER_GAMES).map(|(c, (g, w))| (c, g, w)).collect();
+    let avg = rated.iter().map(|r| r.1 as f64).sum::<f64>() / rated.len().max(1) as f64;
+    let mut rows: Vec<TierRow> = rated
         .into_iter()
-        .filter(|(c, (g, _))| *c > 0 && *g >= MIN_TIER_GAMES)
-        .map(|(champion, (games, wins))| {
-            let score = (wins as f64 + PRIOR_GAMES * mean) / (games as f64 + PRIOR_GAMES) * 100.0;
-            let d = score - mean * 100.0;
-            let tier = TIER_EDGES.iter().position(|e| d >= *e).unwrap_or(4);
-            TierRow { champion, games, wins, score, tier }
+        .map(|(champion, games, wins)| {
+            let wr = (wins as f64 + PRIOR_GAMES * mean) / (games as f64 + PRIOR_GAMES) * 100.0;
+            let pop = (games as f64 / avg.max(1.0)).log2().clamp(-1.5, 1.5) * PICK_WEIGHT;
+            TierRow { champion, games, wins, score: wr + pop, tier: 0, role: None }
         })
         .collect();
-    rows.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap_or(std::cmp::Ordering::Equal).then(b.games.cmp(&a.games)));
+    rows.sort_by(|a, b| b.score.total_cmp(&a.score).then(b.games.cmp(&a.games)).then(a.champion.cmp(&b.champion)));
+    let n = rows.len();
+    for (i, r) in rows.iter_mut().enumerate() {
+        r.tier = tier_for_rank(i, n);
+    }
     TierList { rows, samples, mean: mean * 100.0, source }
+}
+
+pub fn tier_list(db: &ItemDb, group: &str, role: Option<u8>) -> TierList {
+    let (counts, source) = champion_counts(db, group, role);
+    let mut list = rank(counts, source);
+    if role.is_some() {
+        for r in list.rows.iter_mut() {
+            r.role = role;
+        }
+    } else if group == "SR" {
+        // Kluft, alle Rollen: jeder Champion bekommt die Stufe seiner Hauptrolle (wie große
+        // Tier-Listen) – ein Support wird mit Supports verglichen, nicht mit Junglern.
+        // Champions ohne genug Spiele mit bekannter Rolle behalten die Stufe der Gesamtliste.
+        let per_role: Vec<HashMap<i64, (usize, u32)>> = (0..5u8)
+            .map(|r| rank(champion_counts(db, group, Some(r)).0, String::new()).rows.into_iter().map(|x| (x.champion, (x.tier, x.games))).collect())
+            .collect();
+        for row in list.rows.iter_mut() {
+            if let Some((r, (t, _))) = (0..5).filter_map(|r| per_role[r].get(&row.champion).map(|v| (r, *v))).max_by_key(|(r, (_, g))| (*g, 5 - *r)) {
+                row.tier = t;
+                row.role = Some(r as u8);
+            }
+        }
+        list.rows.sort_by(|a, b| a.tier.cmp(&b.tier).then(b.score.total_cmp(&a.score)).then(a.champion.cmp(&b.champion)));
+    }
+    list
 }
 
 #[derive(Clone, Debug)]
