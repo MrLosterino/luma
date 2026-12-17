@@ -1,0 +1,20 @@
+{
+  "steps": [
+    {
+      "detail": "Phasen: Lobby → Matchmaking → ReadyCheck → ChampSelect → GameStart → InProgress",
+      "passed": true,
+      "step": "move"
+    },
+    {
+      "detail": "ganze Spiele ausgewertet 51 (+456 Spieler-Builds), Builds je Modus (Kluft, ARAM, Mayhem, Arena) [231, 84, 295, 63], Daten-Sammler: Runden 1, gelesene Verläufe 1; angenommen 1, Runenseiten 2, Zauber 2, Item-Builds 2, Statistiken 10, Windows-Meldungen 3; Auto-Bann Some(122), Auto-Pick Some(103), vorgemerkt [(11, 122), (11, 103)], festgelegt 2; Update: eigene Marke Some(\"3.5.0\"), aus Ordner gewählt (\"9.9.9\", false), Installer erkannt true, Fremddatei abgelehnt true, ersetzt true, alte zur Seite true, Versionsvergleich true, Quelle vom Installer true, GitHub-Quelle true, Knopf „Jetzt prüfen“ findet es true, gezogene Datei erkannt true",
+      "passed": true,
+      "step": "act"
+    },
+    {
+      "detail": "Statusleiste true, Spielerzeilen 10, davon mit Statistik 10, Build-Karte true, eingebettete Detailansicht true, Suchseite (mittig, Spieler-Karten) (true, 9), nach „Neue Suche“ true, Spielersuche gefunden true, Anzeigetafel-Zeilen 10, anklickbare Spielernamen 10; Profil: Heute-Karte true, Abschnitte 9, Spielkarten 15, Champion-Karten 3, LP-Diagramm true, eigene Spiele 20, LP-Punkte 40, ganze Spiele geladen 20; Aktualisieren: Seite blieb stehen true, Spielkarten währenddessen mind. 15, fertig true; Meta-Seiten gezeichnet 5, Tier-Liste Champions 56, Augment-Karten 24, TFT-Items 120, News-Blöcke 0, Pick-&-Ban-Listen 2; ruhig (eingeschwungen/nach Pause/nach neuen Daten) Live (0, 0, 0), Profil (0, 0, 0), Tier (0, 0, 0); Seitenleiste (Einträge, eingeklappt) normal (5, 0.0), auf Meta-Seite (9, 0.0), eingeklappt (5, 1.0); Übersicht (gezeichnet, vor den Spielern, Items, Spielerzeilen) bei 1520×940 (true, true, 7, 10), 1360×820 (true, true, 7, 10), 980×620 (true, true, 7, 10); Englisch: Spielerzeilen 10, Übersetzung true; Selbstprüfung Zeilen 7; Update-Karte true; Zier-Neuzeichnen im Hintergrund/aktiv [0, 20]; Kurzmeldungen sichtbar 1 / nach 6 s 0; Partys: markierte Zeilen 7, Spieler 7, Gruppen 3; Letztes Spiel true, Form true, „Kennst du schon“-Zeilen 3; Symbole Seitenleiste [7, 11, 7], Werte-Symbole 4; Startseite (Profilkopf, Letztes Spiel, Heute, Spielkarten) (true, false, false, 0); Build-Stile: Champions mit mehreren Stilen 12, geprüfte andere Stile 13, z. B. Teemo Krit/On-Hit, Ashe AD/On-Hit/AP, Morgana Tank/AP, Caitlyn Krit/On-Hit; eigener Champion Teemo: Stil On-Hit gewählt true, Items neu gesetzt true, Chips 2, Standard-Zeile true, zurück zum Standard true; Design (Quellen-Zeilen, Schnellsuche alle/„tier“/per Tastatur geöffnet, rollende Zahlen, „Spiel gefunden“-Feld, Einblendungen+Zier bei „Animationen aus“) (5, 15, 2, true, 16, true, (0, 0)); Champion-Seite: Kacheln 173, Modus-Filter 5, Sortierknöpfe 4, nach Stufe sortiert true in 7 Stufen-Abschnitten, Hinweis „Build aus anderem Modus“ true, Stufen im Filter 161, Kluft-Rollen (Knöpfe, Champions mit Stufe je Rolle, Stufen S+/S/A/B/C/D in „Alle Rollen“) (6, [11, 12, 12, 12, 11], [5, 8, 12, 15, 13, 5]), Teemo mit (Modus-Reiter, Meta-Build, Off-Meta-Builds) (4, true, 1); Bildzeit ms: Live 0.96, Profil 0.84, Tier 0.53, Augmente 0.40, TFT 0.34, News 0.12, Pick&Ban 0.11",
+      "passed": true,
+      "step": "hud"
+    }
+  ],
+  "version": 1
+}
