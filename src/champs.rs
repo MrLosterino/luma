@@ -104,7 +104,7 @@ impl App {
         }
     }
 
-    /// Startansicht: Suchfeld in der Mitte, darunter alle Champions (meistgespielte zuerst).
+    /// Startansicht: Suchfeld und Filter, darunter alle Champions (beste Stufe zuerst).
     fn champ_home(&mut self, ui: &mut Ui, s: &Shared, data: &ChampCounts) {
         let avail = ui.available_width();
         // erster Besuch: Modus des laufenden Spiels (wenn es dazu Daten gibt), sonst der mit den meisten Spielen
@@ -116,54 +116,53 @@ impl App {
                 self.meta.champ_list_mode = m + 1;
             }
         }
-        ui.add_space(18.0);
-        ui.vertical_centered(|ui| {
-            ui.label(rt("Champion-Builds").size(28.0).strong().color(TEXT));
-            ui.add_space(2.0);
-            ui.label(rt("Champion suchen – bester Build je Modus, Meta und Off-Meta, aus allen Spielen, die LUMA gesehen hat.").size(13.5).color(MUTED));
-        });
-        ui.add_space(14.0);
-        // Suchfeld aus Glas
-        let w = (avail - 40.0).clamp(260.0, 560.0);
-        let h = 46.0;
+        page_title(ui, "Champion-Builds", "Champion suchen – bester Build je Modus, Meta und Off-Meta, aus allen Spielen, die LUMA gesehen hat.");
         let mut enter = false;
+        let mine = s.team.iter().find(|t| t.is_me && t.champion > 0).map(|t| t.champion);
+        let mut go_mine = false;
         ui.horizontal(|ui| {
-            ui.add_space(((avail - w) / 2.0).max(0.0));
-            let (row, _) = ui.allocate_exact_size(vec2(w, h), Sense::hover());
+            let (row, _) = ui.allocate_exact_size(vec2(avail.min(420.0), 38.0), Sense::hover());
             let focused = ui.memory(|m| m.focused()) == Some(egui::Id::new("luma_champ_search"));
-            let f = ui.ctx().animate_bool_with_time(egui::Id::new("luma_champ_focus"), focused, 0.15);
-            liquid_glass(ui.painter(), row, h / 2.0, lerp_color(alpha(CARD2, 150), alpha(ACCENT, 70), f * 0.5), f, 0.0);
-            if f > 0.0 {
-                ui.painter().rect_stroke(row.expand(2.0), CornerRadius::same((h / 2.0 + 2.0) as u8), Stroke::new(1.5, alpha(ACCENT_LIGHT, (f * 120.0) as u8)), egui::StrokeKind::Outside);
-            }
-            glyphs::draw(ui.painter(), pos2(row.left() + h * 0.5 + 2.0, row.center().y), h * 0.4, Icon::Search, lerp_color(MUTED, ACCENT_LIGHT, f), 0.0);
-            let inner = Rect::from_min_max(pos2(row.left() + h + 2.0, row.top()), pos2(row.right() - 14.0, row.bottom()));
+            let f = ui.ctx().animate_bool_with_time(egui::Id::new("luma_champ_focus"), focused, 0.1);
+            field(ui.painter(), row, f);
+            let inner = Rect::from_min_max(pos2(row.left() + 38.0, row.top()), pos2(row.right() - 10.0, row.bottom()));
             let mut c = ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(Layout::left_to_right(Align::Center)));
             let r = c.add(
                 egui::TextEdit::singleline(&mut self.meta.champ_search)
                     .id(egui::Id::new("luma_champ_search"))
                     .hint_text(tr("Champion suchen … (z. B. Brand)"))
                     .frame(egui::Frame::NONE)
-                    .font(FontId::proportional(16.0))
+                    .font(FontId::proportional(15.0))
                     .text_color(TEXT)
                     .desired_width(inner.width()),
             );
             enter = r.lost_focus() && c.input(|i| i.key_pressed(egui::Key::Enter));
+            // Dein Champion im laufenden Spiel
+            if let Some(me) = mine {
+                ui.add_space(6.0);
+                go_mine = btn(ui, RichText::new(format!("{} {} ›", tr("Dein Champion:"), ddragon::champion_name(me))).size(13.0), false).clicked();
+            }
         });
-        // Modus-Filter: alle Modi oder einer (dann mit Stufe je Champion)
+        if let Some(me) = mine.filter(|_| go_mine) {
+            self.open_champ(me);
+            return;
+        }
         ui.add_space(12.0);
+        // Filter als Zeilen mit gleicher Beschriftungsspalte: Modus, Rolle, Sortierung
+        let lead = |ui: &mut Ui, t: &str| {
+            let (r, _) = ui.allocate_exact_size(vec2(84.0, 28.0), Sense::hover());
+            ui.painter().text(r.left_center(), Align2::LEFT_CENTER, tr(t), FontId::proportional(13.0), MUTED);
+        };
         let lm = self.meta.champ_list_mode.min(4);
-        let labels: Vec<String> = std::iter::once(tr("Alle Modi")).chain(MODE_SHORT.iter().map(|m| tr(*m))).collect();
-        let widths: Vec<f32> = labels.iter().map(|l| ui.painter().layout_no_wrap(l.clone(), FontId::proportional(12.5), TEXT).size().x + 28.0).collect();
-        let total = widths.iter().sum::<f32>() + 8.0 * (widths.len() - 1) as f32;
         let mut new_lm = None;
         ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 8.0;
-            ui.add_space(((avail - total) / 2.0).max(0.0));
-            for (i, l) in labels.iter().enumerate() {
-                if self.mode_pill(ui, l, widths[i], i == lm, i) {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            lead(ui, "Modus");
+            for (i, l) in std::iter::once("Alle Modi").chain(MODE_SHORT).enumerate() {
+                if tab(ui, &tr(l), i == lm).clicked() {
                     new_lm = Some(i);
                 }
+                self.drawn.champ_pills += 1;
             }
         });
         if let Some(m) = new_lm {
@@ -172,19 +171,16 @@ impl App {
         // Kluft: Rollen-Filter (Top, Jungle, Mid, ADC, Support) – jede Rolle mit eigener Tier-Liste
         let role = if self.meta.champ_list_mode.min(4) == 1 { self.meta.champ_role.filter(|r| *r < 5) } else { None };
         if lm == 1 {
-            ui.add_space(8.0);
-            let rlabels: Vec<String> = std::iter::once(tr("Alle Rollen")).chain(meta::ROLE_NAMES.iter().map(|x| tr(*x))).collect();
-            let rwidths: Vec<f32> = rlabels.iter().map(|l| ui.painter().layout_no_wrap(l.clone(), FontId::proportional(12.5), TEXT).size().x + 26.0).collect();
-            let rtotal = rwidths.iter().sum::<f32>() + 6.0 * (rwidths.len() - 1) as f32;
             let cur = role.map_or(0, |r| r as usize + 1);
             let mut new_role = None;
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
-                ui.add_space(((avail - rtotal) / 2.0).max(0.0));
-                for (i, l) in rlabels.iter().enumerate() {
-                    if self.mode_pill(ui, l, rwidths[i], i == cur, 30 + i) {
+                lead(ui, "Rolle");
+                for (i, l) in std::iter::once("Alle Rollen").chain(meta::ROLE_NAMES).enumerate() {
+                    if tab(ui, &tr(l), i == cur).clicked() {
                         new_role = Some(i);
                     }
+                    self.drawn.champ_roles += 1;
                 }
             });
             if let Some(r) = new_role {
@@ -192,23 +188,16 @@ impl App {
             }
         }
         // Sortierung: Stufe (Rang), Siegquote, Spiele, Name
-        ui.add_space(8.0);
         let so = self.meta.champ_sort.min(3);
-        let lead = tr("Sortieren:");
-        let lead_w = ui.painter().layout_no_wrap(lead.clone(), FontId::proportional(12.0), MUTED).size().x;
-        let slabels: Vec<String> = SORTS.iter().map(|x| tr(*x)).collect();
-        let swidths: Vec<f32> = slabels.iter().map(|l| ui.painter().layout_no_wrap(l.clone(), FontId::proportional(12.5), TEXT).size().x + 24.0).collect();
-        let stotal = lead_w + 8.0 + swidths.iter().sum::<f32>() + 6.0 * (swidths.len() - 1) as f32;
         let mut new_so = None;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
-            ui.add_space(((avail - stotal) / 2.0).max(0.0));
-            ui.label(RichText::new(&lead).size(12.0).color(MUTED));
-            ui.add_space(2.0);
-            for (i, l) in slabels.iter().enumerate() {
-                if self.mode_pill(ui, l, swidths[i], i == so, 10 + i) {
+            lead(ui, "Sortieren");
+            for (i, l) in SORTS.iter().enumerate() {
+                if tab(ui, &tr(*l), i == so).clicked() {
                     new_so = Some(i);
                 }
+                self.drawn.champ_sorts += 1;
             }
         });
         if let Some(x) = new_so {
@@ -228,16 +217,13 @@ impl App {
         } else {
             tr("Sammelt gleich neue Spiele …")
         };
-        ui.vertical_centered(|ui| {
-            ui.label(rt(fresh.clone()).size(11.5).color(MUTED));
-            ui.label(rt(format!("Spieler-Spiele je Modus: {}", known.join(" · "))).size(11.5).color(MUTED))
-                .on_hover_text(tr("LUMA lädt ganze Spiele (alle Modi) aus den Verläufen der Spieler, die es sieht – du, Mit- und Gegenspieler, gesuchte Spieler. Jedes Spiel bringt die Builds von zehn Spielern."));
-            if let Some(l) = &role_line {
-                ui.label(rt(l.clone()).size(11.5).color(MUTED)).on_hover_text(tr(
-                    "Stufen gehen nach Platz in der Liste (etwa 5 % S+, 12 % S, 23 % A, 25 % B, 20 % C, 15 % D). Unter „Alle Rollen“ steht jeder Champion mit der Stufe seiner Hauptrolle.",
-                ));
-            }
-        });
+        ui.label(rt(format!("{fresh} · {} {}", tr("Spieler-Spiele je Modus:"), known.join(" · "))).size(12.0).color(MUTED))
+            .on_hover_text(tr("LUMA lädt ganze Spiele (alle Modi) aus den Verläufen der Spieler, die es sieht – du, Mit- und Gegenspieler, gesuchte Spieler. Jedes Spiel bringt die Builds von zehn Spielern."));
+        if let Some(l) = &role_line {
+            ui.label(rt(l.clone()).size(12.0).color(MUTED)).on_hover_text(tr(
+                "Stufen gehen nach Platz in der Liste (etwa 5 % S+, 12 % S, 23 % A, 25 % B, 20 % C, 15 % D). Unter „Alle Rollen“ steht jeder Champion mit der Stufe seiner Hauptrolle.",
+            ));
+        }
         // Champions: gefiltert, meistgespielte (im gewählten Modus, sonst in allen) zuerst
         let q = ddragon::normalize(&self.meta.champ_search);
         let mut champs: Vec<(i64, String, u32, u32, Option<usize>)> = ddragon::with(|d| d.champions.values().map(|c| (c.key, c.name.clone())).collect::<Vec<_>>())
@@ -281,20 +267,8 @@ impl App {
                 return;
             }
         }
-        // Dein Champion im laufenden Spiel
-        if let Some(me) = s.team.iter().find(|t| t.is_me && t.champion > 0).map(|t| t.champion) {
-            ui.add_space(10.0);
-            let label = format!("{} {} ›", tr("Dein Champion:"), ddragon::champion_name(me));
-            let tw = ui.painter().layout_no_wrap(label.clone(), FontId::proportional(12.5), TEXT).size().x + 28.0;
-            ui.horizontal(|ui| {
-                ui.add_space(((avail - tw) / 2.0).max(0.0));
-                if glass_button(ui, RichText::new(label).size(12.5).color(TEXT), ACCENT).clicked() {
-                    self.open_champ(me);
-                }
-            });
-        }
         let mut open = None;
-        ui.add_space(16.0);
+        ui.add_space(12.0);
         if so == 0 {
             // wie eine Tier-Liste: je Stufe ein Abschnitt mit Bild-Raster, Siegquote darunter
             let mut idx = 0;
@@ -305,19 +279,19 @@ impl App {
                 }
                 let rates: Vec<f32> = members.iter().filter(|c| c.2 > 0).map(|c| c.3 as f32 * 100.0 / c.2 as f32).collect();
                 let (lo, hi) = rates.iter().fold((f32::MAX, f32::MIN), |a, v| (a.0.min(*v), a.1.max(*v)));
-                glass_card(ui, |ui| {
+                card(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.horizontal(|ui| {
                         match tier {
                             Some(t) => {
-                                ui.label(RichText::new(format!("{}-{}", meta::TIERS[t], tr("Stufe"))).size(20.0).strong().color(super::pages::TIER_COLORS[t]));
+                                ui.label(RichText::new(format!("{}-{}", meta::TIERS[t], tr("Stufe"))).size(20.0).head().color(super::pages::TIER_COLORS[t]));
                                 if !rates.is_empty() {
                                     let range = if (hi - lo).abs() < 0.05 { format!("{lo:.1}") } else { format!("{lo:.1}–{hi:.1}") };
                                     ui.label(rt(format!("({range} % Siegquote)")).size(12.5).color(MUTED));
                                 }
                             }
                             None => {
-                                ui.label(rt("Noch ohne Stufe").size(18.0).strong().color(SUB));
+                                ui.label(rt("Noch ohne Stufe").size(18.0).head().color(SUB));
                                 ui.label(rt(if role.is_some() { "zu wenige Spiele in dieser Rolle" } else { "zu wenige Spiele in diesem Modus" }).size(12.5).color(MUTED));
                             }
                         }
@@ -355,15 +329,15 @@ impl App {
         }
         if champs.is_empty() {
             let msg = if role.is_some() && q.is_empty() { "Noch keine Spiele mit dieser Rolle – die Liste füllt sich mit jedem Kluft-Spiel." } else { "Kein Champion gefunden." };
-            ui.vertical_centered(|ui| ui.label(rt(msg).color(MUTED)));
+            ui.label(rt(msg).color(MUTED));
         }
         if let Some(c) = open {
             self.open_champ(c);
         }
-        // Woher die Zahlen kommen (Bento-Raster)
+        // Woher die Zahlen kommen
         ui.add_space(18.0);
         section_title(ui, "So entsteht dein Build");
-        self.bento(ui, s);
+        self.build_sources(ui, s);
         ui.add_space(8.0);
         if !self.settings.community_url.is_empty() {
             ui.label(rt("• ARAM: Mayhem: zusätzlich die Statistik deines Community-Servers (nur lesen).").size(12.5).color(SUB));
@@ -380,29 +354,7 @@ impl App {
         self.meta.champ_mode = if lm > 0 { Some(lm - 1) } else { None };
     }
 
-    /// Ein Knopf des Modus-Filters (Glas, gewählter leuchtet in der Akzentfarbe).
-    fn mode_pill(&mut self, ui: &mut Ui, label: &str, w: f32, sel: bool, i: usize) -> bool {
-        let (rect, resp) = ui.allocate_exact_size(vec2(w, 30.0), Sense::click());
-        let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
-        let hv = ui.ctx().animate_bool_with_time(resp.id.with("h"), resp.hovered(), 0.12);
-        let s = ui.ctx().animate_bool_with_time(egui::Id::new(("champpill", i)), sel, 0.18);
-        let p = ui.painter();
-        liquid_glass(p, rect, 15.0, lerp_color(alpha(CARD2, (90.0 + hv * 60.0) as u8), alpha(ACCENT, 110), s), hv.max(s * 0.5), 0.0);
-        if s > 0.01 {
-            p.rect_stroke(rect, CornerRadius::same(15), Stroke::new(1.2, alpha(ACCENT_LIGHT, (s * 170.0) as u8)), egui::StrokeKind::Inside);
-        }
-        p.text(rect.center(), Align2::CENTER_CENTER, label, FontId::proportional(12.5), lerp_color(SUB, TEXT, s.max(hv)));
-        if i >= 30 {
-            self.drawn.champ_roles += 1;
-        } else if i >= 10 {
-            self.drawn.champ_sorts += 1;
-        } else {
-            self.drawn.champ_pills += 1;
-        }
-        resp.clicked() && !sel
-    }
-
-    /// Kompakte Zelle der Stufen-Ansicht: Bild mit Rahmen in der Stufenfarbe, Name, Siegquote.
+    /// Kompakte Zelle der Stufen-Ansicht: Bild, Name, Siegquote (die Stufe steht am Abschnitt).
     #[allow(clippy::too_many_arguments)]
     fn champ_cell(&mut self, ui: &mut Ui, champ: i64, games: u32, wins: u32, tier: Option<usize>, main_role: Option<u8>, idx: usize) -> bool {
         let name = ddragon::champion_name(champ);
@@ -415,22 +367,20 @@ impl App {
         }
         let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tip);
         let h = ui.ctx().animate_bool_with_time(resp.id.with("h"), resp.hovered(), 0.12);
-        let r = rect.translate(vec2(0.0, (1.0 - t) * 6.0 - h * 2.0));
+        let r = rect;
         let mut c = ui.new_child(egui::UiBuilder::new().max_rect(r).layout(Layout::top_down(Align::Center)));
         c.multiply_opacity(if games == 0 { t * 0.5 } else { t });
         if h > 0.01 {
-            liquid_glass(c.painter(), r, 10.0, alpha(CARD2, (h * 130.0) as u8), h, 0.0);
+            c.painter().rect_filled(r, CornerRadius::same(R), alpha(CARD2, (h * 255.0) as u8));
         }
         c.spacing_mut().item_spacing.y = 1.0;
         c.add_space(5.0);
         let initials: String = name.chars().filter(|x| x.is_alphabetic()).take(2).collect();
-        let ir = self.icon(&mut c, &format!("champ_{champ}"), ddragon::champion_icon_url(champ), 50.0, &initials);
-        let col = tier.map_or(alpha(MUTED, 90), |x| super::pages::TIER_COLORS[x.min(meta::TIERS.len() - 1)]);
-        c.painter().rect_stroke(ir.rect.expand(1.0), CornerRadius::same(7), Stroke::new(2.0, col), egui::StrokeKind::Outside);
+        self.icon(&mut c, &format!("champ_{champ}"), ddragon::champion_icon_url(champ), 50.0, &initials);
         c.add_space(3.0);
-        c.add(egui::Label::new(RichText::new(name).size(10.5).color(SUB)).truncate());
+        c.add(egui::Label::new(RichText::new(name).size(11.0).color(SUB)).truncate());
         if games > 0 {
-            c.label(RichText::new(format!("{wr:.1} %")).size(12.0).strong().color(wr_color(wr)));
+            c.label(RichText::new(format!("{wr:.1} %")).size(12.0).bold().color(wr_color(wr)));
         } else {
             c.label(RichText::new("–").size(12.0).color(MUTED));
         }
@@ -447,16 +397,17 @@ impl App {
         let (rect, resp) = ui.allocate_exact_size(vec2(164.0, 52.0), Sense::click());
         let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
         let h = ui.ctx().animate_bool_with_time(resp.id.with("h"), resp.hovered(), 0.12);
-        let r = rect.translate(vec2(0.0, (1.0 - t) * 8.0 - h * 1.5));
+        let r = rect;
         let mut c = ui.new_child(egui::UiBuilder::new().max_rect(r.shrink2(vec2(6.0, 0.0))).layout(Layout::left_to_right(Align::Center)));
         c.multiply_opacity(if games == 0 { t * 0.55 } else { t });
-        liquid_glass(c.painter(), r, 12.0, alpha(CARD2, (90.0 + h * 70.0) as u8), h, 0.0);
+        c.painter().rect_filled(r, CornerRadius::same(R), lerp_color(CARD, CARD2, h));
+        c.painter().rect_stroke(r, CornerRadius::same(R), Stroke::new(1.0, HAIRLINE), egui::StrokeKind::Inside);
         c.spacing_mut().item_spacing.x = 6.0;
         self.champ_icon(&mut c, champ, 40.0);
         c.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             ui.add_space(6.0);
-            ui.add(egui::Label::new(RichText::new(name).size(13.0).strong().color(TEXT)).truncate());
+            ui.add(egui::Label::new(RichText::new(name).size(13.0).bold().color(TEXT)).truncate());
             if games > 0 {
                 let wr = wins as f32 * 100.0 / games as f32;
                 ui.label(rt(format!("{:.0} % · {} Sp.", wr, games)).size(11.0).color(wr_color(wr)));
@@ -483,7 +434,7 @@ impl App {
         let mut back = false;
         ui.add_space(4.0);
         ui.horizontal(|ui| {
-            if glass_button(ui, rt("‹ Alle Champions").size(12.5).color(SUB), MUTED).on_hover_text(tr("Zurück (Esc)")).clicked() {
+            if btn(ui, rt("‹ Alle Champions").size(12.5), false).on_hover_text(tr("Zurück (Esc)")).clicked() {
                 back = true;
             }
         });
@@ -497,7 +448,7 @@ impl App {
         let t = self.appear(ui, ("champhead", champ), 0.0, 0.3);
         ui.scope(|ui| {
             ui.multiply_opacity(t);
-            glass_card(ui, |ui| {
+            card(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.horizontal(|ui| {
                     let ir = self.champ_icon(ui, champ, 76.0);
@@ -507,7 +458,7 @@ impl App {
                     ui.add_space(10.0);
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 2.0;
-                        ui.label(rt(ddragon::champion_name(champ)).size(26.0).strong().color(TEXT));
+                        ui.label(rt(ddragon::champion_name(champ)).size(26.0).head().color(TEXT));
                         if let Some(c) = &info {
                             let mut tags: Vec<String> = c.tags.iter().map(|x| tr(class_de(x))).collect();
                             if let Some(r) = data.main_role.get(&champ).filter(|_| mode == 0) {
@@ -530,9 +481,8 @@ impl App {
                         ];
                         for (label, val, col) in stats {
                             let (rect, _) = ui.allocate_exact_size(vec2(92.0, 58.0), Sense::hover());
-                            liquid_glass(ui.painter(), rect, 12.0, alpha(CARD2, 110), 0.0, 0.0);
-                            ui.painter().text(pos2(rect.center().x, rect.top() + 9.0), Align2::CENTER_TOP, &val, FontId::proportional(20.0), col);
-                            ui.painter().text(pos2(rect.center().x, rect.bottom() - 8.0), Align2::CENTER_BOTTOM, tr(label), FontId::proportional(11.0), MUTED);
+                            ui.painter().text(pos2(rect.right(), rect.top() + 4.0), Align2::RIGHT_TOP, &val, head(26.0), col);
+                            ui.painter().text(pos2(rect.right(), rect.bottom() - 4.0), Align2::RIGHT_BOTTOM, tr(label), FontId::proportional(12.0), MUTED);
                         }
                     });
                 });
@@ -551,19 +501,17 @@ impl App {
             let hv = ui.ctx().animate_bool_with_time(resp.id.with("h"), resp.hovered(), 0.12);
             let sel = ui.ctx().animate_bool_with_time(resp.id.with("s"), i == mode, 0.18);
             let p = ui.painter();
-            liquid_glass(p, rect, 14.0, lerp_color(alpha(CARD2, (100.0 + hv * 50.0) as u8), alpha(ACCENT, 80), sel), hv.max(sel * 0.6), 0.0);
-            if sel > 0.01 {
-                p.rect_stroke(rect, CornerRadius::same(14), Stroke::new(1.5, alpha(ACCENT_LIGHT, (sel * 170.0) as u8)), egui::StrokeKind::Inside);
-            }
+            p.rect_filled(rect, CornerRadius::same(R), lerp_color(CARD, CARD2, hv.max(sel)));
+            p.rect_stroke(rect, CornerRadius::same(R), Stroke::new(1.0 + 0.5 * sel, lerp_color(HAIRLINE, TEXT, sel)), egui::StrokeKind::Inside);
             let (mg, mw) = data.counts[i].get(&champ).copied().unwrap_or((0, 0));
-            p.text(pos2(rect.left() + 14.0, rect.top() + 11.0), Align2::LEFT_TOP, tr(MODE_SHORT[i]), FontId::proportional(12.5), lerp_color(SUB, TEXT, sel));
+            p.text(pos2(rect.left() + 14.0, rect.top() + 9.0), Align2::LEFT_TOP, tr(MODE_SHORT[i]), bold(13.0), lerp_color(SUB, TEXT, sel));
             if mg > 0 {
                 let wr = mw as f32 * 100.0 / mg as f32;
-                p.text(pos2(rect.left() + 14.0, rect.top() + 30.0), Align2::LEFT_TOP, format!("{wr:.1} %"), FontId::proportional(22.0), wr_color(wr));
-                p.text(pos2(rect.left() + 14.0, rect.bottom() - 10.0), Align2::LEFT_BOTTOM, tr(format!("{mg} Spiele")), FontId::proportional(11.5), MUTED);
+                p.text(pos2(rect.left() + 14.0, rect.top() + 26.0), Align2::LEFT_TOP, format!("{wr:.1} %"), head(22.0), wr_color(wr));
+                p.text(pos2(rect.left() + 14.0, rect.bottom() - 8.0), Align2::LEFT_BOTTOM, if mg == 1 { tr("1 Spiel") } else { tr(format!("{mg} Spiele")) }, FontId::proportional(11.5), MUTED);
             } else {
-                p.text(pos2(rect.left() + 14.0, rect.top() + 30.0), Align2::LEFT_TOP, "–", FontId::proportional(22.0), MUTED);
-                p.text(pos2(rect.left() + 14.0, rect.bottom() - 10.0), Align2::LEFT_BOTTOM, tr("keine Spiele"), FontId::proportional(11.5), MUTED);
+                p.text(pos2(rect.left() + 14.0, rect.top() + 26.0), Align2::LEFT_TOP, "–", head(22.0), MUTED);
+                p.text(pos2(rect.left() + 14.0, rect.bottom() - 8.0), Align2::LEFT_BOTTOM, tr("keine Spiele"), FontId::proportional(11.5), MUTED);
             }
             if let Some(ti) = data.tiers[i].get(&champ) {
                 tier_badge_at(p, Rect::from_min_size(pos2(rect.right() - 36.0, rect.top() + 10.0), vec2(24.0, 24.0)), *ti);
@@ -577,7 +525,7 @@ impl App {
         // Builds
         let plans = self.champ_plans(s, champ, mode);
         if plans.is_empty() {
-            glass_card(ui, |ui| {
+            card(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.label(rt(format!("Noch keine Spiele mit {} in diesem Modus.", ddragon::champion_name(champ))).size(15.0).color(TEXT));
                 ui.label(rt("Die Builds füllen sich mit jedem Spiel – auch mit den Spielen deiner Mitspieler und gesuchter Spieler.").size(12.5).color(MUTED));
@@ -589,9 +537,9 @@ impl App {
             if plans[0].data_group != group {
                 self.drawn.champ_borrowed = true;
                 let from = crate::stats::mode_name(&plans[0].data_group);
-                Frame::NONE.fill(alpha(TEAL, 22)).stroke(Stroke::new(1.0, alpha(TEAL, 120))).corner_radius(12).inner_margin(Margin::symmetric(14, 10)).show(ui, |ui| {
+                Frame::NONE.fill(CARD).stroke(Stroke::new(1.0, TEAL)).corner_radius(R).inner_margin(Margin::symmetric(14, 10)).show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    ui.label(rt(format!("Noch keine Spiele mit {} in {} – der Build unten stammt aus {}.", ddragon::champion_name(champ), tr(MODE_SHORT[mode]), from)).size(13.0).strong().color(TEXT));
+                    ui.label(rt(format!("Noch keine Spiele mit {} in {} – der Build unten stammt aus {}.", ddragon::champion_name(champ), tr(MODE_SHORT[mode]), from)).size(13.0).bold().color(TEXT));
                     ui.label(rt("LUMA lädt ab 3.4.1 ganze Spiele aller Modi aus den Verläufen der Spieler, die es sieht. Sobald Spiele in diesem Modus da sind, stehen hier eigene Zahlen und Builds.").size(12.0).color(SUB));
                 });
                 ui.add_space(10.0);
@@ -616,12 +564,12 @@ impl App {
                 ui.add_space(12.0);
                 section_title(ui, "Beste Augmente");
                 let mut to_aug = false;
-                glass_card(ui, |ui| {
+                card(ui, |ui| {
                     ui.set_width(ui.available_width());
                     // feste Reihen (die Chips haben feste Breite und brechen sonst nicht um)
                     let per_row = (((ui.available_width() + 8.0) / 184.0).floor() as usize).max(1);
                     for row in augs.0.iter().take(8).collect::<Vec<_>>().chunks(per_row) {
-                        ui.horizontal(|ui| {
+                        ui.horizontal_top(|ui| {
                             ui.spacing_mut().item_spacing.x = 8.0;
                             for p in row {
                                 self.augment_chip(ui, p);
@@ -629,7 +577,7 @@ impl App {
                         });
                     }
                     ui.add_space(6.0);
-                    to_aug = glass_button(ui, rt("Alle Augmente ›").size(12.5).color(ACCENT_LIGHT), MUTED).clicked();
+                    to_aug = btn(ui, rt("Alle Augmente ›").size(12.5), false).clicked();
                 });
                 if to_aug {
                     self.meta.aug_champ = Some(champ);
@@ -664,21 +612,22 @@ impl App {
         }
         ui.scope(|ui| {
             ui.multiply_opacity(t);
-            glass_card(ui, |ui| {
+            card(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.horizontal(|ui| {
-                    let (tag, col) = if meta_build { ("META", GOLD) } else { ("OFF-META", TEAL) };
-                    Frame::NONE.fill(alpha(col, 36)).stroke(Stroke::new(1.0, alpha(col, 160))).corner_radius(10).inner_margin(Margin::symmetric(8, 2)).show(ui, |ui| {
-                        ui.label(rt(tag).size(11.0).strong().color(col));
-                    });
-                    ui.label(rt(st.map_or("Build", |s| s.label())).size(18.0).strong().color(TEXT));
+                row(ui, 30.0, |ui| {
+                    let (tag, col) = if meta_build { ("Meta", GOLD) } else { ("Off-Meta", TEAL) };
+                    let g = ui.painter().layout_no_wrap(tr(tag), bold(12.0), INK);
+                    let (r, _) = ui.allocate_exact_size(g.size() + vec2(14.0, 4.0), Sense::hover());
+                    ui.painter().rect_filled(r, CornerRadius::same(3), col);
+                    ui.painter().galley(r.min + vec2(7.0, 2.0), g, INK);
+                    ui.label(rt(st.map_or("Build", |s| s.label())).size(18.0).head().color(TEXT));
                     if let Some(s) = st {
                         ui.label(rt(s.hint()).size(12.0).color(MUTED));
                     }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if in_use {
-                            ui.label(rt("✓ im Spiel genutzt").size(12.0).color(GOOD));
-                        } else if glass_button(ui, rt("Im Spiel nutzen").size(12.0).color(TEXT), if meta_build { ACCENT } else { TEAL }).clicked() {
+                            ui.label(rt("Im Spiel genutzt").size(12.0).color(GOOD));
+                        } else if btn(ui, rt("Im Spiel nutzen").size(12.5), false).clicked() {
                             use_it = true;
                         }
                     });
@@ -716,9 +665,7 @@ impl App {
                             ui.vertical(|ui| {
                                 ui.spacing_mut().item_spacing.y = 1.0;
                                 let r = self.stat_item(ui, p.id, 42.0, p.games, p.winrate());
-                                let c = r.rect.left_top() + vec2(3.0, 3.0);
-                                ui.painter().circle_filled(c, 8.0, ACCENT);
-                                ui.painter().text(c, Align2::CENTER_CENTER, (i + 1).to_string(), FontId::proportional(10.5), Color32::WHITE);
+                                step_number(ui.painter(), r.rect, i + 1);
                                 ui.label(rt(format!("{:.0} %", p.winrate())).size(11.0).color(wr_color(p.winrate() as f32)));
                             });
                         }
@@ -784,8 +731,8 @@ impl App {
 /// Beschriftete Item-Gruppe (Start, Kern-Build, Stiefel, Situativ).
 fn item_group(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui)) {
     ui.vertical(|ui| {
-        ui.spacing_mut().item_spacing.y = 4.0;
-        ui.label(rt(label).size(11.0).strong().color(MUTED));
+        ui.spacing_mut().item_spacing.y = 8.0;
+        ui.label(rt(label).size(11.0).bold().color(MUTED));
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
             add(ui);
@@ -797,8 +744,8 @@ fn item_group(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui)) {
 fn tier_badge_at(p: &egui::Painter, rect: Rect, tier: usize) {
     let tier = tier.min(meta::TIERS.len() - 1);
     let col = super::pages::TIER_COLORS[tier];
-    p.rect_filled(rect, CornerRadius::same((rect.height() * 0.3) as u8), col);
-    p.text(rect.center(), Align2::CENTER_CENTER, meta::TIERS[tier], FontId::proportional(rect.height() * if meta::TIERS[tier].len() > 1 { 0.5 } else { 0.62 }), BG);
+    p.rect_filled(rect, CornerRadius::same(3), col);
+    p.text(rect.center(), Align2::CENTER_CENTER, meta::TIERS[tier], bold(rect.height() * if meta::TIERS[tier].len() > 1 { 0.54 } else { 0.64 }), INK);
 }
 
 /// Klassen aus Data Dragon auf Deutsch.

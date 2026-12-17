@@ -97,26 +97,29 @@ pub(super) fn refresh_button(ui: &mut Ui, s: &Shared, puuid: &str, filled: bool)
     } else {
         "Aktualisieren"
     };
-    let font = FontId::proportional(13.0);
-    let fg = if filled { Color32::WHITE } else { TEXT };
+    let font = if filled { bold(13.5) } else { FontId::proportional(13.0) };
+    let fg = if filled { INK } else { TEXT };
     let galley = ui.painter().layout_no_wrap(tr(&(label.to_string())), font, fg);
     let (rect, resp) = ui.allocate_exact_size(vec2(galley.size().x + 46.0, 32.0), if busy { Sense::hover() } else { Sense::click() });
     let hv = ui.ctx().animate_bool_with_time(resp.id.with("h"), resp.hovered() && !busy, 0.15);
     let b = ui.ctx().animate_bool_with_time(resp.id.with("busy"), busy, 0.25);
     let ok = done.map(|e| 1.0 - ((e - 1.4) / 0.6).clamp(0.0, 1.0)).unwrap_or(0.0);
     let base = if filled { ACCENT } else { CARD2 };
-    let mut fill = lerp_color(base, if filled { ACCENT_LIGHT } else { BORDER }, hv * 0.35);
-    fill = lerp_color(fill, lerp_color(CARD2, ACCENT, 0.45), b);
-    fill = lerp_color(fill, lerp_color(CARD2, GOOD, 0.55), ok);
+    let mut fill = lerp_color(base, if filled { ACCENT_LIGHT } else { HOVER }, hv);
+    fill = lerp_color(fill, if filled { ACCENT_LIGHT } else { HOVER }, b);
+    fill = lerp_color(fill, if filled { GOOD } else { lerp_color(CARD2, GOOD, 0.4) }, ok);
     let p = ui.painter();
-    liquid_glass(p, rect, 9.0, alpha(fill, if filled { 215 } else { 150 }), hv, 0.0);
+    p.rect_filled(rect, CornerRadius::same(R), fill);
+    if !filled {
+        p.rect_stroke(rect, CornerRadius::same(R), Stroke::new(1.0, BORDER), egui::StrokeKind::Inside);
+    }
     let c = rect.left_center() + vec2(19.0, 0.0);
     if ok > 0.0 {
         let pts = vec![c + vec2(-5.0, 0.5), c + vec2(-1.5, 4.0), c + vec2(5.5, -4.0)];
         p.add(egui::Shape::line(pts, Stroke::new(2.2, alpha(fg, (255.0 * ok.max(0.3)) as u8))));
     } else {
         let time = ui.input(|i| i.time) as f32;
-        let a0 = if busy { time * 6.0 } else { -0.6 + hv * 0.8 };
+        let a0 = if busy && !reduced_motion() { time * 6.0 } else { -0.6 + hv * 0.8 };
         let a1 = a0 + TAU * 0.72;
         arc(p, c, 6.5, a0, a1, Stroke::new(2.0, fg));
         let tip = c + vec2(a1.cos(), a1.sin()) * 6.5;
@@ -293,14 +296,13 @@ fn tier_crest(p: &egui::Painter, rect: Rect, tier: &str, division: &str, t: f32)
     let c = rect.center();
     let s = rect.width() * 0.5 * (0.7 + 0.3 * t);
     let col = if tier.is_empty() { MUTED } else { rgb(stats::tier_color(tier)) };
-    p.circle_filled(c, s, alpha(col, (26.0 * t) as u8));
     let hex: Vec<egui::Pos2> = (0..6)
         .map(|k| {
             let a = -FRAC_PI_2 + k as f32 * TAU / 6.0;
             c + vec2(a.cos(), a.sin()) * s * 0.86
         })
         .collect();
-    p.add(egui::Shape::convex_polygon(hex, lerp_color(CARD2, col, 0.22), Stroke::new(2.0, alpha(col, (255.0 * t) as u8))));
+    p.add(egui::Shape::convex_polygon(hex, CARD2, Stroke::new(2.0, alpha(col, (255.0 * t) as u8))));
     let d = s * 0.5;
     let rot = (1.0 - t) * 1.2;
     let dia: Vec<egui::Pos2> = (0..4)
@@ -317,7 +319,7 @@ fn tier_crest(p: &egui::Painter, rect: Rect, tier: &str, division: &str, t: f32)
     } else {
         division.to_string()
     };
-    p.text(c, Align2::CENTER_CENTER, tr(&(label)), FontId::proportional((s * 0.36).max(9.0)), alpha(BG, (255.0 * t) as u8));
+    p.text(c, Align2::CENTER_CENTER, tr(&(label)), bold((s * 0.36).max(9.0)), alpha(INK, (255.0 * t) as u8));
 }
 
 /// Ring mit Siegen (blau) und Niederlagen (rot), der sich beim Öffnen füllt.
@@ -329,28 +331,7 @@ fn donut(p: &egui::Painter, c: egui::Pos2, r: f32, th: f32, frac: f32, t: f32) {
     arc(p, c, r, loss_start, loss_start + TAU * (1.0 - frac) * t, Stroke::new(th, LOSS));
 }
 
-/// Hintergrund mit Farbschein von links (wie das Statusfeld).
-fn glow_background(ui: &Ui, idx: egui::layers::ShapeIdx, r: Rect, color: Color32, strength: f32) {
-    let left = alpha(color, (60.0 * strength) as u8);
-    let right = alpha(color, 0);
-    let inner = Rect::from_min_max(pos2(r.left() + 14.0, r.top()), pos2(r.right() - 14.0, r.bottom()));
-    let mut mesh = egui::Mesh::default();
-    mesh.colored_vertex(inner.left_top(), left);
-    mesh.colored_vertex(inner.right_top(), right);
-    mesh.colored_vertex(inner.right_bottom(), right);
-    mesh.colored_vertex(inner.left_bottom(), left);
-    mesh.add_triangle(0, 1, 2);
-    mesh.add_triangle(0, 2, 3);
-    let shapes = vec![
-        egui::Shape::rect_filled(r, CornerRadius::same(14), CARD),
-        egui::Shape::rect_filled(Rect::from_min_max(r.left_top(), pos2(r.left() + 14.0, r.bottom())), CornerRadius { nw: 14, sw: 14, ne: 0, se: 0 }, left),
-        egui::Shape::mesh(mesh),
-        egui::Shape::rect_stroke(r, CornerRadius::same(14), Stroke::new(1.0, alpha(color, (40.0 + 60.0 * strength) as u8)), egui::StrokeKind::Inside),
-    ];
-    ui.painter().set(idx, egui::Shape::Vec(shapes));
-}
-
-/// LP-Verlauf als Linie mit Fläche darunter. `axes` zeichnet Rang-Linien und
+/// LP-Verlauf als Linie mit schlichter Fläche darunter. `axes` zeichnet Rang-Linien und
 /// Datumsangaben; `t` 0..1 zeichnet die Linie von links nach rechts.
 fn lp_chart(ui: &mut Ui, pts: &[LpPoint], h: f32, axes: bool, t: f32, off: i32) {
     let w = ui.available_width();
@@ -401,10 +382,10 @@ fn lp_chart(ui: &mut Ui, pts: &[LpPoint], h: f32, axes: bool, t: f32, off: i32) 
         let mut mesh = egui::Mesh::default();
         for w2 in line.windows(2) {
             let base = mesh.vertices.len() as u32;
-            mesh.colored_vertex(w2[0], alpha(col, 70));
-            mesh.colored_vertex(w2[1], alpha(col, 70));
-            mesh.colored_vertex(pos2(w2[1].x, plot.bottom()), alpha(col, 0));
-            mesh.colored_vertex(pos2(w2[0].x, plot.bottom()), alpha(col, 0));
+            mesh.colored_vertex(w2[0], alpha(col, 22));
+            mesh.colored_vertex(w2[1], alpha(col, 22));
+            mesh.colored_vertex(pos2(w2[1].x, plot.bottom()), alpha(col, 22));
+            mesh.colored_vertex(pos2(w2[0].x, plot.bottom()), alpha(col, 22));
             mesh.add_triangle(base, base + 1, base + 2);
             mesh.add_triangle(base, base + 2, base + 3);
         }
@@ -460,7 +441,7 @@ fn heatmap(ui: &mut Ui, hours: &[[u32; 24]; 7], t: f32) {
             let ti = ((t * 1.6) - h as f32 / 24.0 * 0.6).clamp(0.0, 1.0);
             let r = Rect::from_min_size(pos2(x, y), vec2(cell - 2.0, ch));
             let f = *v as f32 / maxv;
-            let col = if *v == 0 { CARD2 } else { lerp_color(lerp_color(CARD2, ACCENT, 0.3), ACCENT_LIGHT, f) };
+            let col = if *v == 0 { CARD2 } else { lerp_color(lerp_color(CARD2, TEXT, 0.22), TEXT, f) };
             p.rect_filled(r.shrink((1.0 - ti) * 3.0), CornerRadius::same(2), alpha(col, (255.0 * ti) as u8));
         }
     }
@@ -516,7 +497,6 @@ impl App {
         let t = self.appear(ui, ("ptab", tab, p.puuid.clone()), 0.0, 0.3);
         ui.scope(|ui| {
             ui.multiply_opacity(t);
-            ui.add_space((1.0 - t) * 14.0);
             match tab {
                 0 => self.profile_overview(ui, s, p, own),
                 1 => self.champion_pool(ui, p),
@@ -532,14 +512,13 @@ impl App {
         let mut clicked = false;
         ui.scope(|ui| {
             ui.multiply_opacity(t);
-            ui.add_space((1.0 - t) * 16.0);
-            glass_card(ui, |ui| {
+            card(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.horizontal(|ui| {
-                    ui.label(rt(title).size(14.5).strong().color(TEXT));
+                    ui.label(rt(title).size(17.0).head().color(TEXT));
                     if let Some(l) = link {
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            let r = ui.add(egui::Label::new(rt(l).size(12.0).color(ACCENT_LIGHT)).sense(Sense::click()));
+                            let r = ui.add(egui::Label::new(rt(l).size(12.5).color(SUB)).sense(Sense::click()));
                             clicked = r.on_hover_cursor(egui::CursorIcon::PointingHand).clicked();
                         });
                     }
@@ -555,41 +534,36 @@ impl App {
     pub(super) fn profile_header(&mut self, ui: &mut Ui, s: &Shared, p: &PlayerStats, own: bool) {
         self.drawn.profile_sections += 1;
         let busy = refreshing(s, &p.puuid);
-        let t = self.appear(ui, ("phead", p.puuid.clone()), 0.0, 0.7);
-        let col = p.main_rank().map(|r| rgb(stats::tier_color(&r.tier))).unwrap_or(ACCENT);
-        let bg = ui.painter().add(egui::Shape::Noop);
-        let resp = Frame::NONE.inner_margin(Margin::symmetric(20, 18)).show(ui, |ui| {
+        let col = p.main_rank().map(|r| rgb(stats::tier_color(&r.tier))).unwrap_or(MUTED);
+        let resp = Frame::NONE.fill(CARD).stroke(Stroke::new(1.0, HAIRLINE)).corner_radius(R_CARD).inner_margin(Margin::symmetric(18, 16)).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
-                let (r, _) = ui.allocate_exact_size(vec2(88.0, 92.0), Sense::hover());
-                let c = r.center() - vec2(0.0, 2.0);
-                ui.painter().circle_filled(c, 44.0, alpha(col, 26));
-                arc(ui.painter(), c, 41.5, -FRAC_PI_2, -FRAC_PI_2 + TAU * t, Stroke::new(3.0, col));
-                let inner = Rect::from_center_size(c, vec2(72.0, 72.0));
+                // Profilbild eckig, die Stufe als kleines Schild darunter
+                let (r, _) = ui.allocate_exact_size(vec2(84.0, 84.0), Sense::hover());
                 let key = format!("profile_{}", p.profile_icon);
                 match self.icons.get(&key, (p.profile_icon > 0).then(|| ddragon::profile_icon_url(p.profile_icon))) {
                     Some(tex) => {
-                        egui::Image::from_texture((tex.id(), inner.size())).corner_radius(CornerRadius::same(36)).paint_at(ui, inner);
+                        egui::Image::from_texture((tex.id(), r.size())).corner_radius(CornerRadius::same(R)).paint_at(ui, r);
                     }
                     None => {
-                        ui.painter().circle_filled(c, 36.0, CARD2);
+                        ui.painter().rect_filled(r, CornerRadius::same(R), CARD2);
                     }
                 }
                 let lv = p.level.to_string();
-                let br = Rect::from_center_size(pos2(c.x, r.bottom() - 6.0), vec2(16.0 + lv.len() as f32 * 7.0, 19.0));
-                ui.painter().rect_filled(br, CornerRadius::same(10), BG);
-                ui.painter().rect_stroke(br, CornerRadius::same(10), Stroke::new(1.0, col), egui::StrokeKind::Inside);
-                ui.painter().text(br.center(), Align2::CENTER_CENTER, tr(&(lv)), FontId::proportional(11.5), TEXT);
+                let g = ui.painter().layout_no_wrap(lv, bold(12.0), INK);
+                let br = Rect::from_min_size(pos2(r.right() - g.size().x - 10.0, r.bottom() - 18.0), vec2(g.size().x + 10.0, 18.0));
+                ui.painter().rect_filled(br, CornerRadius { nw: 3, ne: 0, sw: 0, se: R }, TEXT);
+                ui.painter().galley(br.center() - g.size() / 2.0, g, INK);
                 ui.add_space(14.0);
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 4.0;
-                    ui.label(rt(if own { "MEIN PROFIL" } else { "SPIELERPROFIL" }).size(11.0).strong().color(alpha(col, 230)));
+                    ui.label(rt(if own { "Mein Profil" } else { "Spielerprofil" }).size(12.5).color(MUTED));
                     let (gn, tag) = p.name.split_once('#').unwrap_or((p.name.as_str(), ""));
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 4.0;
-                        ui.label(rt(gn).size(26.0).strong().color(TEXT));
+                        ui.label(rt(gn).size(31.0).head().color(TEXT));
                         if !tag.is_empty() {
-                            ui.label(rt(format!("#{tag}")).size(18.0).color(MUTED));
+                            ui.label(rt(format!("#{tag}")).size(20.0).head().color(MUTED));
                         }
                     });
                     ui.horizontal_wrapped(|ui| {
@@ -621,7 +595,6 @@ impl App {
             });
         });
         let r = resp.response.rect;
-        glow_background(ui, bg, r, col, t);
         if busy {
             loading_bar(ui, Rect::from_min_max(pos2(r.left() + 16.0, r.bottom() - 4.0), pos2(r.right() - 16.0, r.bottom() - 2.0)), col);
         }
@@ -630,7 +603,7 @@ impl App {
     fn profile_tabs(&mut self, ui: &mut Ui) {
         let names = ["Übersicht", "Champion-Pool", "LP-Verlauf"];
         let mut rects = Vec::new();
-        let font = FontId::proportional(14.5);
+        let font = bold(14.5);
         let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::hover());
         let mut x = row.left() + 4.0;
         for (i, n) in names.iter().enumerate() {
@@ -763,16 +736,14 @@ impl App {
                 let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 38.0), Sense::click());
                 let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tr(&(format!("{na} – Profil öffnen"))));
                 let hv = ui.ctx().animate_bool_with_time(resp.id.with("h"), resp.hovered(), 0.15);
-                let rect = rect.translate(vec2((1.0 - t) * 16.0 + hv * 3.0, 0.0));
+                let rect = rect.translate(vec2((1.0 - t) * 8.0, 0.0));
                 let mut pa = ui.painter().clone();
                 pa.multiply_opacity(t);
-                pa.rect_filled(rect, CornerRadius::same(8), alpha(CARD2, (hv * 255.0) as u8));
-                let av = [ACCENT, TEAL, WIN, GOLD, GOOD, LOSS][(crate::mock::seed(pu) % 6) as usize];
-                let c = pos2(rect.left() + 20.0, rect.center().y);
-                pa.circle_filled(c, 14.0, alpha(av, 60));
-                pa.circle_stroke(c, 14.0, Stroke::new(1.0, av));
+                pa.rect_filled(rect, CornerRadius::same(R), alpha(CARD2, (hv * 255.0) as u8));
+                let sq = Rect::from_center_size(pos2(rect.left() + 20.0, rect.center().y), vec2(26.0, 26.0));
+                pa.rect_filled(sq, CornerRadius::same(R), HOVER);
                 let initial = na.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default();
-                pa.text(c, Align2::CENTER_CENTER, tr(&(initial)), FontId::proportional(13.0), TEXT);
+                pa.text(sq.center(), Align2::CENTER_CENTER, initial, bold(13.0), TEXT);
                 let shown = na.split('#').next().unwrap_or(na);
                 pa.text(pos2(rect.left() + 42.0, rect.center().y - 8.0), Align2::LEFT_CENTER, tr(&(shown)), FontId::proportional(13.0), TEXT);
                 pa.text(pos2(rect.left() + 42.0, rect.center().y + 8.0), Align2::LEFT_CENTER, tr(&(format!("{n} Spiele zusammen"))), FontId::proportional(11.0), MUTED);
@@ -810,11 +781,11 @@ impl App {
                 ui.label(rt(label).size(11.5).color(MUTED));
                 match r {
                     Some(r) => {
-                        ui.label(rt(tier_full(&r.tier, &r.division)).size(if big { 19.0 } else { 15.0 }).strong().color(rgb(stats::tier_color(&r.tier))));
-                        ui.label(rt(format!("{} LP", r.lp)).size(12.5).color(SUB));
+                        ui.label(rt(tier_full(&r.tier, &r.division)).size(if big { 19.0 } else { 15.0 }).bold().color(rgb(stats::tier_color(&r.tier))));
+                        roll(ui, ("lp", key.to_string()), &format!("{} LP", r.lp), FontId::proportional(13.0), SUB);
                     }
                     None => {
-                        ui.label(rt("Ohne Rang").size(if big { 17.0 } else { 14.0 }).strong().color(MUTED));
+                        ui.label(rt("Ohne Rang").size(if big { 17.0 } else { 14.0 }).bold().color(MUTED));
                         ui.label(rt("Noch nicht platziert").size(11.5).color(MUTED));
                     }
                 }
@@ -824,7 +795,7 @@ impl App {
                     ui.allocate_ui_with_layout(vec2(84.0, crest), Layout::top_down(Align::Max), |ui| {
                         ui.spacing_mut().item_spacing.y = 2.0;
                         ui.add_space(4.0);
-                        ui.label(rt(format!("{:.0}%", r.winrate())).size(if big { 17.0 } else { 14.0 }).strong().color(wr_color(r.winrate())));
+                        ui.label(rt(format!("{:.0}%", r.winrate())).size(if big { 17.0 } else { 14.0 }).bold().color(wr_color(r.winrate())));
                         ui.label(rt(format!("{}S {}N", r.wins, r.losses)).size(11.5).color(MUTED));
                     });
                 });
@@ -834,17 +805,10 @@ impl App {
             let apex = matches!(r.tier.as_str(), "MASTER" | "GRANDMASTER" | "CHALLENGER");
             let col = rgb(stats::tier_color(&r.tier));
             let (track, _) = ui.allocate_exact_size(vec2(ui.available_width(), if big { 6.0 } else { 4.0 }), Sense::hover());
-            ui.painter().rect_filled(track, CornerRadius::same(3), CARD2);
+            ui.painter().rect_filled(track, CornerRadius::same(1), CARD2);
             let frac = if apex { 1.0 } else { r.lp.clamp(0, 100) as f32 / 100.0 };
             let fill = Rect::from_min_size(track.min, vec2(track.width() * frac * t, track.height()));
-            let mut mesh = egui::Mesh::default();
-            mesh.colored_vertex(fill.left_top(), alpha(col, 110));
-            mesh.colored_vertex(fill.right_top(), col);
-            mesh.colored_vertex(fill.right_bottom(), col);
-            mesh.colored_vertex(fill.left_bottom(), alpha(col, 110));
-            mesh.add_triangle(0, 1, 2);
-            mesh.add_triangle(0, 2, 3);
-            ui.painter().add(egui::Shape::mesh(mesh));
+            ui.painter().rect_filled(fill, CornerRadius::same(1), col);
             if big && !apex {
                 let next = stats::rank_score(&r.tier, &r.division, 0) + 100;
                 let (nt, nd, _) = crate::history::from_score(next);
@@ -859,8 +823,8 @@ impl App {
             ui.multiply_opacity(t);
             let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 46.0), Sense::hover());
             let hv = ui.ctx().animate_bool_with_time(resp.id.with("h"), resp.hovered(), 0.15);
-            let rect = rect.translate(vec2((1.0 - t) * 16.0, 0.0));
-            ui.painter().rect_filled(rect, CornerRadius::same(8), alpha(CARD2, (hv * 255.0) as u8));
+            let rect = rect.translate(vec2((1.0 - t) * 8.0, 0.0));
+            ui.painter().rect_filled(rect, CornerRadius::same(R), alpha(CARD2, (hv * 255.0) as u8));
             let wr = c.winrate();
             let bar = Rect::from_min_size(pos2(rect.left() + 48.0, rect.bottom() - 5.0), vec2((rect.width() - 56.0) * wr / 100.0 * t, 2.5));
             ui.painter().rect_filled(bar, CornerRadius::same(1), alpha(wr_color(wr), 150));
@@ -868,19 +832,19 @@ impl App {
             self.champ_icon(&mut ch, c.champion, 34.0);
             ch.allocate_ui_with_layout(vec2(118.0, 36.0), Layout::top_down(Align::Min), |ui| {
                 ui.spacing_mut().item_spacing.y = 1.0;
-                ui.add(egui::Label::new(rt(ddragon::champion_name(c.champion)).size(13.5).strong().color(TEXT)).truncate());
+                ui.add(egui::Label::new(rt(ddragon::champion_name(c.champion)).size(13.5).bold().color(TEXT)).truncate());
                 let m = p.mastery_of(c.champion).map(|(l, pts)| format!(" · M{l} {}k", pts / 1000)).unwrap_or_default();
                 ui.label(rt(format!("{} Spiele{m}", c.games)).size(11.0).color(MUTED));
             });
             ch.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.allocate_ui_with_layout(vec2(54.0, 36.0), Layout::top_down(Align::Max), |ui| {
                     ui.spacing_mut().item_spacing.y = 1.0;
-                    ui.label(rt(format!("{wr:.0}%")).size(13.5).strong().color(wr_color(wr)));
+                    ui.label(rt(format!("{wr:.0}%")).size(13.5).bold().color(wr_color(wr)));
                     ui.label(rt(format!("{}S {}N", c.wins, c.games - c.wins)).size(10.5).color(MUTED));
                 });
                 ui.allocate_ui_with_layout(vec2(62.0, 36.0), Layout::top_down(Align::Max), |ui| {
                     ui.spacing_mut().item_spacing.y = 1.0;
-                    ui.label(rt(format!("{:.2}", c.kda())).size(13.0).strong().color(kda_color(c.kda())));
+                    ui.label(rt(format!("{:.2}", c.kda())).size(13.0).bold().color(kda_color(c.kda())));
                     ui.label(rt("KDA").size(10.5).color(MUTED));
                 });
             });
@@ -903,16 +867,16 @@ impl App {
                 let (r, _) = ui.allocate_exact_size(vec2(112.0, 112.0), Sense::hover());
                 let frac = wins as f32 / games.max(1) as f32;
                 donut(ui.painter(), r.center(), 46.0, 11.0, frac, t);
-                ui.painter().text(r.center() - vec2(0.0, 7.0), Align2::CENTER_CENTER, tr(&(format!("{:.0}%", frac * 100.0 * t))), FontId::proportional(22.0), wr_color(frac * 100.0));
+                ui.painter().text(r.center() - vec2(0.0, 7.0), Align2::CENTER_CENTER, tr(&(format!("{:.0}%", frac * 100.0))), head(25.0), wr_color(frac * 100.0));
                 ui.painter().text(r.center() + vec2(0.0, 14.0), Align2::CENTER_CENTER, tr("Siegquote"), FontId::proportional(10.5), MUTED);
                 ui.add_space(10.0);
                 ui.allocate_ui_with_layout(vec2(168.0, 112.0), Layout::top_down(Align::Min), |ui| {
                     ui.spacing_mut().item_spacing.y = 3.0;
                     ui.add_space(6.0);
                     ui.label(rt(format!("{wins}S {}N", games - wins)).size(12.0).color(MUTED));
-                    ui.label(rt(format!("{:.1} / {:.1} / {:.1}", avg(k, games), avg(d, games), avg(a, games))).size(17.0).strong().color(TEXT));
+                    ui.label(rt(format!("{:.1} / {:.1} / {:.1}", avg(k, games), avg(d, games), avg(a, games))).size(17.0).head().color(TEXT));
                     let kda = (k + a) as f32 / d.max(1) as f32;
-                    ui.label(rt(format!("{kda:.2}:1 KDA")).size(14.0).strong().color(kda_color(kda)));
+                    ui.label(rt(format!("{kda:.2}:1 KDA")).size(14.0).bold().color(kda_color(kda)));
                     ui.label(rt(match kp {
                         Some(v) => format!("Kill-Beteiligung {v:.0}%"),
                         None => "Kill-Beteiligung …".into(),
@@ -941,9 +905,9 @@ impl App {
                         for (i, (n, w)) in roles.iter().enumerate() {
                             let x = area.left() + gap / 2.0 + i as f32 * (bw + gap);
                             let track = Rect::from_min_max(pos2(x, base - maxh), pos2(x + bw, base));
-                            ui.painter().rect_filled(track, CornerRadius::same(4), CARD2);
+                            ui.painter().rect_filled(track, CornerRadius::same(2), CARD2);
                             let h = maxh * (*n as f32 / maxn) * t;
-                            let col = if i == top { ACCENT } else { alpha(ACCENT, 120) };
+                            let col = if i == top { TEXT } else { BORDER };
                             if *n > 0 {
                                 ui.painter().rect_filled(Rect::from_min_max(pos2(x, base - h), pos2(x + bw, base)), CornerRadius::same(4), col);
                                 ui.painter().text(pos2(x + bw / 2.0, base - h - 2.0), Align2::CENTER_BOTTOM, tr(&(format!("{:.0}", *n as f32 * 100.0 / rift as f32))), FontId::proportional(9.5), SUB);
@@ -971,7 +935,7 @@ impl App {
                         let track = Rect::from_min_size(pos2(row.left() + 84.0, row.center().y - 3.0), vec2((cw - 124.0).max(30.0), 6.0));
                         ui.painter().rect_filled(track, CornerRadius::same(3), CARD2);
                         let ti = ((t * 1.4) - i as f32 * 0.12).clamp(0.0, 1.0);
-                        ui.painter().rect_filled(Rect::from_min_size(track.min, vec2(track.width() * share * ti, 6.0)), CornerRadius::same(3), lerp_color(TEAL, ACCENT_LIGHT, i as f32 / 3.0));
+                        ui.painter().rect_filled(Rect::from_min_size(track.min, vec2(track.width() * share * ti, 6.0)), CornerRadius::same(1), if i == 0 { TEXT } else { MUTED });
                         ui.painter().text(row.right_center(), Align2::RIGHT_CENTER, tr(&(format!("{:.0}%", share * 100.0))), FontId::proportional(11.5), TEXT);
                         resp.on_hover_text(tr(&(format!("{name}: {n} Spiele · {:.0}% Siege", *w as f32 * 100.0 / (*n).max(1) as f32))));
                     }
@@ -989,7 +953,7 @@ impl App {
         let off = self.tz_offset;
         let today = local_day_hour(crate::history::now_ms(), off).0;
         ui.horizontal(|ui| {
-            ui.label(rt("Spielverlauf").size(15.0).strong().color(TEXT));
+            ui.label(rt("Spielverlauf").size(19.0).head().color(TEXT));
         });
         ui.add_space(4.0);
         if p.games.is_empty() {
@@ -1012,7 +976,7 @@ impl App {
             let kda = (k + a) as f32 / d.max(1) as f32;
             ui.add_space(6.0);
             ui.horizontal(|ui| {
-                ui.label(rt(day_label(day, today)).size(13.0).strong().color(SUB));
+                ui.label(rt(day_label(day, today)).size(13.0).bold().color(SUB));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.label(rt(format!("{kda:.2} KDA")).size(11.5).color(kda_color(kda)));
                     ui.label(rt(format!("{w}S {}N", counted.len() - w)).size(11.5).color(MUTED));
@@ -1027,7 +991,7 @@ impl App {
         if p.games.len() > self.profile_games {
             ui.add_space(6.0);
             let rest = p.games.len() - self.profile_games;
-            if ui.add(egui::Button::new(rt(format!("Weitere Spiele anzeigen ({rest})")).size(13.0).color(SUB)).fill(CARD2).min_size(vec2(ui.available_width(), 34.0))).clicked() {
+            if btn(ui, rt(format!("Weitere Spiele anzeigen ({rest})")).size(13.0), false).clicked() {
                 let more: Vec<i64> = p.games.iter().skip(self.profile_games).take(MATCHES_STEP).map(|g| g.game_id).collect();
                 self.profile_games += MATCHES_STEP;
                 self.send(Cmd::LoadGames(more));
@@ -1043,31 +1007,14 @@ impl App {
         let mut open_pl: Option<(String, String)> = None;
         ui.scope(|ui| {
             ui.multiply_opacity(t_in);
-            let h = 84.0;
+            let h = 92.0;
             let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::click());
             let (col, label) = if g.remake() { (MUTED, "Remake") } else if g.win { (WIN, "Sieg") } else { (LOSS, "Niederlage") };
             let hv = ui.ctx().animate_bool_with_time(resp.id.with("hover"), resp.hovered() || open, 0.15);
-            let rect = rect.translate(vec2((1.0 - t_in) * 24.0, -hv * 1.5));
-            if hv > 0.01 {
-                ui.painter().add(egui::Shadow { offset: [0, 4], blur: 14, spread: 0, color: Color32::from_black_alpha((hv * 90.0) as u8) }.as_shape(rect, CornerRadius::same(10)));
-            }
-            // Ergebnisfarbe läuft von links nach rechts aus
-            ui.painter().rect_filled(rect, CornerRadius::same(10), CARD);
-            let strong = alpha(col, (46.0 + hv * 22.0) as u8);
-            ui.painter().rect_filled(Rect::from_min_size(rect.min, vec2(14.0, h)), CornerRadius { nw: 10, sw: 10, ne: 0, se: 0 }, strong);
-            let fade = Rect::from_min_max(pos2(rect.left() + 14.0, rect.top()), pos2(rect.left() + rect.width() * 0.62, rect.bottom()));
-            let mut mesh = egui::Mesh::default();
-            mesh.colored_vertex(fade.left_top(), strong);
-            mesh.colored_vertex(fade.right_top(), alpha(col, (6.0 + hv * 10.0) as u8));
-            mesh.colored_vertex(fade.right_bottom(), alpha(col, (6.0 + hv * 10.0) as u8));
-            mesh.colored_vertex(fade.left_bottom(), strong);
-            mesh.add_triangle(0, 1, 2);
-            mesh.add_triangle(0, 2, 3);
-            ui.painter().add(egui::Shape::mesh(mesh));
-            ui.painter().rect_filled(Rect::from_min_size(rect.min, vec2(4.0, h)), CornerRadius { nw: 10, sw: 10, ne: 0, se: 0 }, col);
-            if open {
-                ui.painter().rect_stroke(rect, CornerRadius::same(10), Stroke::new(1.0, alpha(col, 160)), egui::StrokeKind::Inside);
-            }
+            let rect = rect.translate(vec2((1.0 - t_in) * 10.0, 0.0));
+            // ganze Karte ruhig in der Ergebnisfarbe getönt, dazu das S/N-Quadrat
+            ui.painter().rect_filled(rect, CornerRadius::same(R), lerp_color(CARD, col, 0.07 + hv * 0.06));
+            ui.painter().rect_stroke(rect, CornerRadius::same(R), Stroke::new(1.0, if open { col } else { lerp_color(HAIRLINE, col, 0.2) }), egui::StrokeKind::Inside);
             let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
             if resp.clicked() {
                 if open {
@@ -1082,19 +1029,19 @@ impl App {
             }
             let mut c = ui.new_child(egui::UiBuilder::new().max_rect(rect.shrink2(vec2(14.0, 8.0))).layout(Layout::left_to_right(Align::Center)));
             c.spacing_mut().item_spacing.x = 6.0;
+            result_square(&mut c, g.win, g.remake(), 24.0);
+            c.add_space(2.0);
             c.allocate_ui_with_layout(vec2(98.0, 66.0), Layout::top_down(Align::Min), |ui| {
                 ui.spacing_mut().item_spacing.y = 1.0;
-                ui.label(rt(label).size(13.5).strong().color(col));
+                ui.label(rt(label).size(13.5).bold().color(col));
                 ui.add(egui::Label::new(rt(stats::queue_name(g.queue_id, &g.mode)).size(11.0).color(SUB)).truncate());
                 ui.label(rt(ago(g.created_ms)).size(10.5).color(MUTED));
                 ui.label(rt(format!("{}:{:02} min", g.duration_s / 60, g.duration_s % 60)).size(10.5).color(MUTED));
             });
             let r = self.champ_icon(&mut c, g.champion, 52.0);
-            // Ring in der Ergebnisfarbe um den Champion
-            c.painter().rect_stroke(r.rect.expand(1.0), CornerRadius::same(10), Stroke::new(2.0, col), egui::StrokeKind::Outside);
             if g.champ_level > 0 {
                 let lb = Rect::from_center_size(r.rect.right_bottom() - vec2(6.0, 6.0), vec2(20.0, 15.0));
-                c.painter().rect_filled(lb, CornerRadius::same(7), BG);
+                c.painter().rect_filled(lb, CornerRadius::same(3), BG);
                 c.painter().text(lb.center(), Align2::CENTER_CENTER, tr(&(g.champ_level.to_string())), FontId::proportional(10.0), TEXT);
             }
             c.allocate_ui_with_layout(vec2(22.0, 52.0), Layout::top_down(Align::Min), |ui| {
@@ -1113,7 +1060,7 @@ impl App {
                 job.append(" / ", 0.0, f(MUTED));
                 job.append(&g.assists.to_string(), 0.0, f(TEXT));
                 ui.label(job);
-                ui.label(rt(format!("{:.2}:1 KDA", g.kda())).size(12.0).strong().color(kda_color(g.kda())));
+                ui.label(rt(format!("{:.2}:1 KDA", g.kda())).size(12.0).bold().color(kda_color(g.kda())));
                 if let Some(kp) = kp {
                     ui.label(rt(format!("Kill-Bet. {:.0}%", kp * 100.0)).size(10.5).color(MUTED));
                 }
@@ -1148,7 +1095,7 @@ impl App {
                 if c.available_width() > 210.0 {
                     c.add_space(4.0);
                     for team in d.teams.iter().take(2) {
-                        c.allocate_ui_with_layout(vec2(96.0, 66.0), Layout::top_down(Align::Min), |ui| {
+                        c.allocate_ui_with_layout(vec2(96.0, 77.0), Layout::top_down(Align::Min), |ui| {
                             ui.spacing_mut().item_spacing.y = 1.0;
                             ui.spacing_mut().interact_size.y = 12.0;
                             for pl in team.players.iter().take(5) {
@@ -1216,13 +1163,12 @@ impl App {
                 let hv = ui.ctx().animate_bool_with_time(resp.id.with("h"), resp.hovered(), 0.15);
                 let mut pa = ui.painter().clone();
                 pa.multiply_opacity(t);
-                let rect = rect.translate(vec2(0.0, (1.0 - t) * 10.0 - hv * 2.0));
-                pa.rect_filled(rect, CornerRadius::same(10), lerp_color(CARD, lerp_color(CARD, ACCENT, 0.18), sa.max(hv * 0.5)));
-                pa.rect_stroke(rect, CornerRadius::same(10), Stroke::new(1.0, lerp_color(HAIRLINE, ACCENT, sa)), egui::StrokeKind::Inside);
+                pa.rect_filled(rect, CornerRadius::same(R), lerp_color(CARD, CARD2, sa.max(hv)));
+                pa.rect_stroke(rect, CornerRadius::same(R), Stroke::new(1.0 + 0.5 * sa, lerp_color(HAIRLINE, TEXT, sa)), egui::StrokeKind::Inside);
                 let wr = w as f32 * 100.0 / n.max(1) as f32;
-                pa.text(rect.left_top() + vec2(12.0, 12.0), Align2::LEFT_TOP, tr(&(name)), FontId::proportional(13.5), TEXT);
+                pa.text(rect.left_top() + vec2(12.0, 12.0), Align2::LEFT_TOP, tr(&(name)), bold(13.5), TEXT);
                 pa.text(rect.left_bottom() + vec2(12.0, -12.0), Align2::LEFT_BOTTOM, tr(&(format!("{n} Spiele · {w}S {}N", n - w))), FontId::proportional(11.0), MUTED);
-                pa.text(rect.right_top() + vec2(-12.0, 12.0), Align2::RIGHT_TOP, tr(&(format!("{wr:.0}%"))), FontId::proportional(16.0), wr_color(wr));
+                pa.text(rect.right_top() + vec2(-12.0, 12.0), Align2::RIGHT_TOP, tr(&(format!("{wr:.0}%"))), head(19.0), wr_color(wr));
                 if resp.clicked() {
                     self.pool_role = i;
                 }
@@ -1271,22 +1217,18 @@ impl App {
                 let t = self.appear(ui, ("pool", pu.clone(), role, *champ), 0.1 + i.min(16) as f64 * 0.035, 0.35);
                 let (rect, resp) = ui.allocate_exact_size(vec2(164.0, 188.0), Sense::hover());
                 let hv = ui.ctx().animate_bool_with_time(resp.id.with("h"), resp.hovered(), 0.15);
-                let rect = rect.translate(vec2(0.0, (1.0 - t) * 14.0 - hv * 3.0));
                 let mut pa = ui.painter().clone();
                 pa.multiply_opacity(t);
-                if hv > 0.01 {
-                    pa.add(egui::Shadow { offset: [0, 6], blur: 16, spread: 0, color: Color32::from_black_alpha((hv * 100.0) as u8) }.as_shape(rect, CornerRadius::same(12)));
-                }
                 let wr = a.w as f32 * 100.0 / a.n.max(1) as f32;
-                pa.rect_filled(rect, CornerRadius::same(12), CARD);
-                pa.rect_stroke(rect, CornerRadius::same(12), Stroke::new(1.0, lerp_color(HAIRLINE, wr_color(wr), hv * 0.7)), egui::StrokeKind::Inside);
+                pa.rect_filled(rect, CornerRadius::same(R), lerp_color(CARD, CARD2, hv));
+                pa.rect_stroke(rect, CornerRadius::same(R), Stroke::new(1.0, HAIRLINE), egui::StrokeKind::Inside);
                 let mut ch = ui.new_child(egui::UiBuilder::new().max_rect(rect.shrink(10.0)).layout(Layout::top_down(Align::Center)));
                 ch.multiply_opacity(t);
                 ch.spacing_mut().item_spacing.y = 2.0;
                 self.champ_icon(&mut ch, *champ, 56.0);
                 ch.add_space(2.0);
-                ch.add(egui::Label::new(rt(ddragon::champion_name(*champ)).size(14.0).strong().color(TEXT)).truncate());
-                ch.label(rt(format!("{wr:.0}%")).size(19.0).strong().color(wr_color(wr)));
+                ch.add(egui::Label::new(rt(ddragon::champion_name(*champ)).size(14.0).bold().color(TEXT)).truncate());
+                ch.label(rt(format!("{wr:.0}%")).size(19.0).head().color(wr_color(wr)));
                 ch.label(rt(format!("{}S {}N · {} Spiele", a.w, a.n - a.w, a.n)).size(11.0).color(MUTED));
                 let kda = (a.k + a.a) as f32 / a.d.max(1) as f32;
                 ch.label(rt(format!("{kda:.2} KDA · Ø {:.1}/{:.1}/{:.1}", avg(a.k, a.n), avg(a.d, a.n), avg(a.a, a.n))).size(11.0).color(kda_color(kda)));
@@ -1354,16 +1296,13 @@ impl App {
                     let delta = b.score() - a.score();
                     let t = me.appear(ui, ("lprow", id.clone(), i), 0.35 + k as f64 * 0.04, 0.3);
                     let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 26.0), Sense::hover());
-                    let row = row.translate(vec2((1.0 - t) * 14.0, 0.0));
                     let mut pa = ui.painter().clone();
                     pa.multiply_opacity(t);
                     let (day, hour) = local_day_hour(b.t_ms, off);
                     pa.text(row.left_center(), Align2::LEFT_CENTER, tr(&(format!("{} {hour} Uhr", date_short(day)))), FontId::proportional(12.0), MUTED);
                     pa.text(row.left_center() + vec2(110.0, 0.0), Align2::LEFT_CENTER, tr(&(format!("{} · {} LP", tier_full(&b.tier, &b.division), b.lp))), FontId::proportional(12.5), rgb(stats::tier_color(&b.tier)));
                     let (txt, col) = if delta >= 0 { (format!("+{delta} LP"), GOOD) } else { (format!("{delta} LP"), LOSS) };
-                    let pill = Rect::from_min_size(pos2(row.right() - 70.0, row.center().y - 9.0), vec2(70.0, 18.0));
-                    pa.rect_filled(pill, CornerRadius::same(9), alpha(col, 34));
-                    pa.text(pill.center(), Align2::CENTER_CENTER, tr(&(txt)), FontId::proportional(11.5), col);
+                    pa.text(row.right_center(), Align2::RIGHT_CENTER, txt, bold(13.0), col);
                 }
             });
         }
@@ -1436,13 +1375,13 @@ impl App {
         let shown: Vec<GameRow> = td.games.iter().rev().take(12).map(|g| (*g).clone()).collect();
         ui.scope(|ui| {
             ui.multiply_opacity(t);
-            glass_card(ui, |ui| {
+            card(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.horizontal(|ui| {
                     ui.allocate_ui_with_layout(vec2(150.0, 58.0), Layout::top_down(Align::Min), |ui| {
                         ui.spacing_mut().item_spacing.y = 1.0;
-                        ui.label(rt("HEUTE").size(11.0).strong().color(MUTED));
-                        ui.label(rt(format!("{}S {}N", td.wins, n - td.wins)).size(21.0).strong().color(wr_color(wr)));
+                        ui.label(rt("Heute").size(12.5).color(MUTED));
+                        ui.label(rt(format!("{}S {}N", td.wins, n - td.wins)).size(21.0).head().color(wr_color(wr)));
                         ui.label(rt(format!("{n} {} · {}", if n == 1 { "Spiel" } else { "Spiele" }, play_time(td.minutes))).size(11.0).color(SUB));
                     });
                     stat_col(ui, &format!("{wr:.0}%"), "Siegquote", wr_color(wr), 70.0);
@@ -1476,7 +1415,7 @@ impl App {
                 });
                 if td.loss_streak >= TILT_LOSSES {
                     ui.add_space(6.0);
-                    ui.label(rt(format!("⚠ {} Niederlagen in Folge – eine kurze Pause hilft oft mehr als das nächste Spiel.", td.loss_streak)).size(12.0).color(GOLD));
+                    ui.label(rt(format!("{} Niederlagen in Folge – eine kurze Pause hilft oft mehr als das nächste Spiel.", td.loss_streak)).size(12.0).color(GOLD));
                 }
             });
         });

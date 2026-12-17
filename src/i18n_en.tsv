@@ -111,12 +111,11 @@ Gesetzt wird, sobald dein Champion feststeht (nicht beim Hovern). Andere Runense
 Gestern	Yesterday
 Gnadenstoß	Coup de Grace
 Großmeister	Grandmaster
-HEUTE	TODAY
+Heute	Today
 Heilen	Heal
 Heiltrank	Health Potion
 Herausforderer	Challenger
 Herrschaft	Domination
-Heute	Today
 Höchster Stand	Peak
 Im Browser öffnen ↗	Open in browser ↗
 Im Spiel	In game
@@ -185,9 +184,7 @@ Letzte Spiele	Recent games
 Letzte {} Spiele	Last {} games
 Letzte Änderungen	Latest changes
 Läuft gerade sehr gut	Going very well right now
-LÄUFT	ON A ROLL
 Läuterung	Cleanse
-MEIN PROFIL	MY PROFILE
 Magier	Mage
 Magieresistenz	Magic resist
 Markieren	Mark
@@ -245,8 +242,8 @@ Runenseite automatisch setzen	Apply the rune page automatically
 Runenseite „{}“ gesetzt{}.	Rune page "{}" applied{}.
 Runenseiten konnten nicht gelesen werden.	Couldn't read the rune pages.
 Rüstung	Armor
-SPIELER-STATISTIK	PLAYER STATS
-SPIELERPROFIL	PLAYER PROFILE
+Spieler-Statistik	Player stats
+Spielerprofil	Player profile
 Sa	Sat
 Schaden: 40 → 50	Damage: 40 → 50
 Schließen	Close
@@ -390,7 +387,6 @@ wird gleich gesetzt …	applying in a moment …
 Übersicht	Overview
 Überwucherung	Overgrowth
 • ARAM: Mayhem: zusätzlich die Statistik deines Community-Servers (nur lesen).	• ARAM: Mayhem: also the stats of your community server (read only).
-⚠ {} Niederlagen in Folge – eine kurze Pause hilft oft mehr als das nächste Spiel.	⚠ {} losses in a row – a short break often helps more than the next game.
 ✓  Nimmt gefundene Spiele automatisch an (mit optionaler Verzögerung).	✓  Accepts found games automatically (with an optional delay).
 ✓  Setzt in der Championauswahl Runen, Beschwörerzauber und einen Item-Build.	✓  Applies runes, summoner spells and an item build in champion select.
 ✓  Zeigt alle Mitspieler mit Rang, Siegquote, KDA und letzten Spielen – hier im Fenster.	✓  Shows every player with rank, win rate, KDA and recent games – right here in the window.
@@ -427,19 +423,15 @@ Tödliches Tempo	Lethal Tempo
 Blutdürster	Bloodthirster
 Sprache	Language
 Gilt sofort für die ganze App; Champion-, Item- und Runennamen werden in der neuen Sprache nachgeladen.	Applies to the whole app right away; champion, item and rune names are reloaded in the new language.
-DU SPIELST	YOU ARE PLAYING
+Du spielst	You are playing
 Empfohlener Build	Recommended build
-KERN · IN DIESER REIHENFOLGE	CORE · IN THIS ORDER
-DANACH / SITUATIV	THEN / SITUATIONAL
-STIEFEL	BOOTS
-BESCHWÖRERZAUBER	SUMMONER SPELLS
+Kern, in dieser Reihenfolge	Core, in this order
+Danach, je nach Spiel	Then, depending on the game
+Beschwörerzauber	Summoner spells
 Runen & Zauber	Runes & spells
 Beste Augmente für	Best augments for
 {} Sp. · {} %	{} g. · {} %
-Dein Team	Your team
-Gegner	Enemies
 {} Kills	{} kills
-Spiel	Game
 Empfehlung für dieses Spiel	Recommendation for this game
 Beste Augmente für {} · ARAM: Mayhem	Best augments for {} · ARAM: Mayhem
 Empfohlener Build · {}	Recommended build · {}
@@ -447,14 +439,11 @@ aktuell	current
 LUMA-Daten	LUMA data
 LUMA-Daten + Community-Server	LUMA data + community server
 {} + Community-Server	{} + community server
-Meistgespielt (letzte Spiele)	Most played (recent games)
 {} + {}	{} + {}
 egal	any
 TFT-Items	TFT items
 {} LP seit {}	{} LP since {}
 {} · {}	{} · {}
-vor {} Std	{} h ago
-vor {} Tg	{} d ago
 vor {} Min	{} min ago
 LUMA entfernen	Remove LUMA
 LUMA wirklich entfernen?	Really remove LUMA?
@@ -527,7 +516,7 @@ Eigene Programmdatei nicht lesbar: {}	Own program file not readable: {}
 Schreiben fehlgeschlagen: {}	Writing failed: {}
 Ablegen fehlgeschlagen: {}	Placing failed: {}
 LUMA {} liegt jetzt in {}	LUMA {} is now in {}
-STATUSWERTE	STAT SHARDS
+Statuswerte	Stat shards
 Update-Quelle: leer lassen für GitHub (Standard) – oder ein Ordner (z. B. ein mit Freunden geteilter OneDrive-, Dropbox- oder Netzwerk-Ordner), eine Web-Adresse oder eine Datei.	Update source: leave empty for GitHub (default) – or a folder (e.g. a OneDrive, Dropbox or network folder shared with friends), a web address or a file.
 GitHub (Standard):	GitHub (default):
 GitHub: {} hat noch keine Veröffentlichung	GitHub: {} has no release yet
@@ -556,9 +545,8 @@ LUMA erkennt Partys an deiner Lobby und daran, wer zuletzt mindestens {}× im se
 {}× in deinem Team ({} davon gewonnen)	{}× on your team ({} of them won)
 {}× gegen dich ({} davon hast du gewonnen)	{}× against you (you won {})
 Kennst du schon – aus deinen letzten Spielen:	You know them – from your recent games:
-vor {} Min	{} min ago
 vor {} Tagen	{} days ago
-LETZTES SPIEL	LAST GAME
+Letztes Spiel	Last game
 Schaden/Min	Damage/min
 Gold/Min	Gold/min
 Besser als dein Schnitt in {} von {} Werten – weiter so!	Better than your average in {} of {} stats – keep it up!
@@ -566,13 +554,11 @@ Wie dein Schnitt: {} von {} Werten besser.	About your average: {} of {} stats be
 Unter deinem Schnitt in {} von {} Werten.	Below your average in {} of {} stats.
 Form	Form
 Letzte	Last
-LETZTE	LAST
 Pkt. vs. Schnitt	pts vs. average
 Jeder Punkt = Siegquote der	Each point = win rate of the
 Spiele davor · gestrichelt = 50 %	games before it · dashed = 50 %
 S	W
 N	L
-Spiel gefunden!	Game found!
 LUMA nimmt es gleich automatisch an.	LUMA will accept it automatically.
 Jetzt im League-Client annehmen!	Accept it in the League client now!
 Runen, Zauber & Items für {} sind gesetzt.	Runes, spells & items for {} are set.
@@ -581,7 +567,6 @@ Build gesetzt ✓	Build set ✓
 Windows-Meldungen	Windows notifications
 Meldung mit Ton, wenn LUMA im Hintergrund ist	Notification with sound while LUMA is in the background
 „Spiel gefunden!“ (die Taskleiste blinkt) und „Build gesetzt“ – nur wenn ein anderes Fenster, z. B. League, vorne ist.	"Game found!" (the taskbar flashes) and "Build set" – only while another window, e.g. League, is in front.
-⚠ Windows-Benachrichtigungen sind ausgeschaltet – LUMA spielt dann nur den Ton. Einschalten: Einstellungen → System → Benachrichtigungen.	⚠ Windows notifications are turned off – LUMA then only plays the sound. Turn them on: Settings → System → Notifications.
 Probemeldung	Test notification
 Windows-Einstellungen öffnen	Open Windows settings
 LUMA – Test	LUMA – Test
@@ -595,7 +580,7 @@ Auf diesem Champion noch nicht gesehen	Not seen on this champion yet
 Ähnliche Champions: {} Spiele · {} % Siege	Similar champions: {} games · {} % wins
  ähnliche Champions	 similar champions
 Krit	Crit
-BUILD-STIL	BUILD STYLE
+Build-Stil	Build style
 {}-Build	{} build
 {} Spiele mit {}-Build auf {}	{} games with {} build on {}
 Standard: der häufigste Build auf diesem Champion	Standard: the most common build on this champion
@@ -626,8 +611,8 @@ Kluft	Rift
 Arena	Arena
 ‹ Neue Suche	‹ New search
 Riot-ID eingeben – Rang, Form, Champions und letzte Spiele direkt aus deinem League-Client.	Enter a Riot ID – rank, form, champions and recent games straight from your League client.
-ZULETZT GESUCHT	RECENT SEARCHES
-AUS DEINEM SPIEL	FROM YOUR GAME
+Zuletzt gesucht	Recent searches
+Aus deinem Spiel	From your game
 lädt …	loading …
 Champions	Champions
 Champion-Builds	Champion builds
@@ -679,3 +664,36 @@ Stufen gehen nach Platz in der Liste (etwa 5 % S+, 12 % S, 23 % A, 25 % B, 20 % 
 Stufe nach Platz: etwa 5 % S+, 12 % S, 23 % A, 25 % B, 20 % C, 15 % D – jeder Champion in seiner Hauptrolle	Tier by place: about 5 % S+, 12 % S, 23 % A, 25 % B, 20 % C, 15 % D – each champion in its main role
 Stufe nach Platz: etwa 5 % S+, 12 % S, 23 % A, 25 % B, 20 % C, 15 % D	Tier by place: about 5 % S+, 12 % S, 23 % A, 25 % B, 20 % C, 15 % D
 Wertung: Siegquote (bei wenigen Spielen zum Schnitt hin geglättet) plus etwas Beliebtheit. Die Stufe kommt vom Platz in der Liste, nicht von festen Grenzen.	Score: win rate (pulled towards the average for few games) plus a little popularity. The tier comes from the place in the list, not from fixed limits.
+Schnellsuche	Quick search
+Schnellsuche: Seiten, Champions, Spieler und Schalter	Quick search: pages, champions, players and switches
+Strg K	Ctrl K
+Strg B	Ctrl B
+Seite, Champion oder Spieler …	Page, champion or player …
+Pfeiltasten wählen · Enter öffnet · Esc schließt	Arrow keys to choose · Enter opens · Esc closes
+Spieler „{}“ suchen	Search player “{}”
+Seiten	Pages
+Aktionen	Actions
+Spieler	Player
+offen	open
+an	on
+aus	off
+Seitenleiste ausklappen	Expand sidebar
+Seitenleiste einklappen	Collapse sidebar
+Runen und Items jetzt setzen	Set runes and items now
+Suche	Searching
+Spielzeit	Game time
+Noch	Left
+Meta	Meta
+Ereignisse	Events
+Modus	Mode
+Rolle	Role
+Sortieren	Sort
+Spieler-Spiele je Modus:	Player games per mode:
+Kern in Kaufreihenfolge, Stiefel und 3 situative Items.	Core in buying order, boots and 3 situational items.
+Im Spiel genutzt	Used in game
+{} Niederlagen in Folge – eine kurze Pause hilft oft mehr als das nächste Spiel.	{} losses in a row – a short break often helps more than the next game.
+Im Browser öffnen	Open in browser
+Windows-Benachrichtigungen sind ausgeschaltet – LUMA spielt dann nur den Ton. Einschalten: Einstellungen → System → Benachrichtigungen.	Windows notifications are turned off – LUMA then only plays the sound. To turn them on: Settings → System → Notifications.
+eigene Spiele	your games
+{} ähnliche Champions	{} similar champions
+1 Spiel	1 game

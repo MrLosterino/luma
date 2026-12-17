@@ -60,7 +60,7 @@ impl App {
         }
         if !b.messages.is_empty() {
             ui.add_space(8.0);
-            Frame::NONE.fill(CARD).corner_radius(10).inner_margin(Margin::symmetric(12, 8)).show(ui, |ui| {
+            Frame::NONE.fill(CARD).corner_radius(R).stroke(Stroke::new(1.0, HAIRLINE)).inner_margin(Margin::symmetric(12, 8)).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 for (ok, m) in &b.messages {
                     ui.add(egui::Label::new(rt(format!("{} {}", if *ok { "✓" } else { "✗" }, tr(m))).size(12.0).color(if *ok { GOOD } else { LOSS })).wrap());
@@ -77,64 +77,60 @@ impl App {
         }
     }
 
-    /// „DU SPIELST Champion“ mit Splash-Bild, Modus und Stand des Builds.
+    /// „Du spielst Champion“ mit Splash-Bild (schräg angeschnitten), Modus und Stand des Builds.
     fn champion_banner(&mut self, ui: &mut Ui, b: &BuildState) {
         let t = self.appear(ui, ("banner", b.champion), 0.0, 0.18);
         let h = 104.0;
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::hover());
-        let rad = CornerRadius::same(14);
+        let left = (rect.width() * 0.46).max(430.0);
+        let fits = rect.width() - left >= 150.0;
+        let rad = if fits { CornerRadius { nw: R_CARD, sw: R_CARD, ne: 0, se: 0 } } else { CornerRadius::same(R_CARD) };
         let p = ui.painter().with_clip_rect(rect);
         p.rect_filled(rect, rad, CARD);
-        // Splash rechts, nach links in die Karte auslaufend
+        // Splash rechts mit klarer, schräger Kante (kein Verlauf)
         let splash_id = ddragon::champion(b.champion).map(|c| c.id).unwrap_or_default();
         let tex = if splash_id.is_empty() { None } else { self.icons.get(&format!("splash_{}", b.champion), Some(ddragon::champion_splash_url(&splash_id))) };
-        if let Some(tex) = tex {
+        // Name und Hinweise behalten links mindestens 430 px; bleibt kaum Platz, entfällt das Bild
+        if let Some(tex) = tex.filter(|_| fits) {
             let img = tex.resolution_vec2();
-            let area = Rect::from_min_max(pos2(rect.left() + rect.width() * 0.32, rect.top()), rect.max).translate(vec2((1.0 - t) * 36.0, 0.0));
+            let area = Rect::from_min_max(pos2(rect.left() + left, rect.top()), rect.max);
             // Bildausschnitt mit dem Seitenverhältnis des Bereichs (Gesichter sitzen meist im oberen Drittel)
             let (aw, ah) = (area.width(), area.height());
             let scale = (aw / img.x).max(ah / img.y);
             let (uw, vh) = ((aw / scale) / img.x, (ah / scale) / img.y);
             let u0 = (1.0 - uw) * 0.5;
             let v0 = ((1.0 - vh) * 0.32).max(0.0);
-            let tint = Color32::from_white_alpha((235.0 * t) as u8);
+            let tint = Color32::from_gray((215.0 * t) as u8);
+            let slant = 38.0;
             let mut mesh = egui::Mesh::with_texture(tex.id());
-            mesh.add_rect_with_uv(area, Rect::from_min_size(pos2(u0, v0), vec2(uw, vh)), tint);
-            p.add(mesh);
-            // Verlauf: links deckend, rechts durchsichtig
-            let mut g = egui::Mesh::default();
-            let (l, r) = (alpha(CARD, 255), alpha(CARD, 70));
-            let i = g.vertices.len() as u32;
-            for (pos, c) in [(area.left_top(), l), (area.right_top(), r), (area.right_bottom(), r), (area.left_bottom(), l)] {
-                g.vertices.push(egui::epaint::Vertex { pos, uv: egui::epaint::WHITE_UV, color: c });
+            for (pos, u) in [(area.left_top() + vec2(slant, 0.0), slant / aw), (area.right_top(), 1.0), (area.right_bottom(), 1.0), (area.left_bottom(), 0.0)] {
+                let v = if pos.y > area.center().y { v0 + vh } else { v0 };
+                mesh.vertices.push(egui::epaint::Vertex { pos, uv: pos2(u0 + u * uw, v), color: tint });
             }
-            g.indices.extend_from_slice(&[i, i + 1, i + 2, i, i + 2, i + 3]);
-            p.add(g);
+            mesh.indices.extend_from_slice(&[0, 1, 2, 0, 2, 3]);
+            p.add(mesh);
         }
-        // Akzentkante links
-        p.rect_filled(Rect::from_min_size(rect.min, vec2(4.0, h)), CornerRadius { nw: 14, sw: 14, ne: 0, se: 0 }, alpha(ACCENT, (255.0 * t) as u8));
         p.rect_stroke(rect, rad, Stroke::new(1.0, HAIRLINE), egui::StrokeKind::Inside);
 
-        let inner = rect.shrink2(vec2(18.0, 14.0)).translate(vec2(0.0, (1.0 - t) * 6.0));
+        let inner = rect.shrink2(vec2(18.0, 14.0)).translate(vec2(0.0, 0.0));
         let mut c = ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(Layout::left_to_right(Align::Center)));
         c.multiply_opacity(t);
-        let icon = self.champ_icon(&mut c, b.champion, 64.0);
-        c.painter().rect_stroke(icon.rect, CornerRadius::same(11), Stroke::new(1.5, alpha(ACCENT_LIGHT, 160)), egui::StrokeKind::Outside);
+        self.champ_icon(&mut c, b.champion, 64.0);
         c.add_space(10.0);
         c.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 3.0;
-            ui.label(rt("DU SPIELST").size(11.0).strong().color(MUTED));
-            ui.label(rt(ddragon::champion_name(b.champion)).size(23.0).strong().color(TEXT));
+            ui.label(rt("Du spielst").size(12.5).color(MUTED));
+            ui.label(rt(ddragon::champion_name(b.champion)).size(29.0).head().color(TEXT));
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
-                chip(ui, group_label(&b.group), ACCENT_LIGHT);
+                chip(ui, group_label(&b.group), TEXT);
                 if b.group == "SR" && !b.position.is_empty() {
                     chip(ui, position_label(&b.position), SUB);
                 }
                 let (txt, col) = if b.info_only {
                     ("Empfehlung für dieses Spiel", MUTED)
                 } else if b.applied {
-                    ("✓ automatisch gesetzt", GOOD)
+                    ("Automatisch gesetzt", GOOD)
                 } else if b.preview {
                     ("Vorschau – wird beim Festlegen gesetzt", MUTED)
                 } else {
@@ -144,7 +140,7 @@ impl App {
             });
         });
         c.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if !b.info_only && glass_button(ui, rt("Jetzt setzen").size(13.0).strong().color(TEXT), ACCENT).clicked() {
+            if !b.info_only && btn(ui, rt("Jetzt setzen").size(13.5), true).clicked() {
                 self.send(Cmd::ApplyBuild);
             }
             if let Some((a, s2)) = b.runes.as_ref().and_then(|r| r.spells) {
@@ -160,9 +156,9 @@ impl App {
         let t = self.appear(ui, ("ov_build", b.champion), 0.04, 0.18);
         ui.scope(|ui| {
             ui.multiply_opacity(t);
-            glass_card(ui, |ui| {
+            card(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.add(egui::Label::new(rt(format!("Empfohlener Build · {}", ddragon::champion_name(b.champion))).size(15.5).strong().color(TEXT)).truncate());
+                ui.add(egui::Label::new(rt(format!("Empfohlener Build · {}", ddragon::champion_name(b.champion))).size(17.0).head().color(TEXT)).truncate());
                 ui.add_space(8.0);
                 let Some(plan) = b.items.as_ref().filter(|p| !p.is_empty()) else {
                     ui.add(egui::Label::new(rt(format!("Noch keine Item-Daten für {} – das Spiel zeigt seine eigene Empfehlung.", ddragon::champion_name(b.champion))).size(12.5).color(MUTED)).wrap());
@@ -180,17 +176,17 @@ impl App {
                     let shift = egui::emath::TSTransform::from_translation(vec2((1.0 - ti) * 18.0, 0.0));
                     ui.with_visual_transform(shift, |ui| {
                         if !plan.core.is_empty() {
-                            small_caps(ui, "KERN · IN DIESER REIHENFOLGE");
+                            sub_label(ui, "Kern, in dieser Reihenfolge");
                             self.core_items(ui, &plan.core);
                         }
                         if !plan.situational.is_empty() {
                             ui.add_space(10.0);
-                            small_caps(ui, "DANACH / SITUATIV");
+                            sub_label(ui, "Danach, je nach Spiel");
                             self.item_grid(ui, &plan.situational);
                         }
                         if let Some(boots) = &plan.boots {
                             ui.add_space(10.0);
-                            small_caps(ui, "STIEFEL");
+                            sub_label(ui, "Stiefel");
                             self.item_grid(ui, std::slice::from_ref(boots));
                         }
                     });
@@ -219,7 +215,7 @@ impl App {
     /// anderen, die auf dem Champion oft genug gespielt werden. Der gewählte leuchtet auf;
     /// ein Klick wählt ihn (der Standard setzt die Wahl zurück).
     pub(super) fn style_chips(&mut self, ui: &mut Ui, champ: i64, plan: &crate::builds::ItemPlan) {
-        small_caps(ui, "BUILD-STIL");
+        sub_label(ui, "Build-Stil");
         let mut pick: Option<Option<String>> = None;
         // eine Einblendung für die ganze Reihe, gestaffelt je Chip (ein neu dazukommender Stil
         // blendet nicht erneut ein)
@@ -234,25 +230,20 @@ impl App {
                 let t = (t0 * (1.0 + lag) - lag).clamp(0.0, 1.0);
                 let label = tr(o.style.label());
                 let sub = if standard { format!("{} · {:.0} %", tr("Standard"), o.winrate()) } else { format!("{:.0} %", o.winrate()) };
-                let g1 = ui.painter().layout_no_wrap(label.clone(), FontId::proportional(13.0), TEXT);
-                let g2 = ui.painter().layout_no_wrap(sub.clone(), FontId::proportional(10.5), MUTED);
-                let size = vec2(g1.size().x + g2.size().x + 30.0, 28.0);
+                let g1 = ui.painter().layout_no_wrap(label.clone(), bold(13.0), TEXT);
+                let g2 = ui.painter().layout_no_wrap(sub.clone(), FontId::proportional(11.0), MUTED);
+                let size = vec2(g1.size().x + g2.size().x + 28.0, 28.0);
                 let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
                 let s = ui.ctx().animate_bool_with_time(egui::Id::new(("stylesel", champ, o.style.key())), sel, 0.18);
                 let h = ui.ctx().animate_bool_with_time(egui::Id::new(("stylehov", champ, o.style.key())), resp.hovered(), 0.12);
-                let r = rect.translate(vec2(0.0, -h * 1.5 + (1.0 - t) * 6.0));
+                let r = rect;
                 let p = ui.painter().clone().with_clip_rect(ui.clip_rect());
                 let op = |c: Color32| c.gamma_multiply(t);
-                p.rect_filled(r, CornerRadius::same(14), op(lerp_color(lerp_color(CARD2, HOVER, h), lerp_color(CARD2, ACCENT, 0.32), s)));
-                p.rect_stroke(r, CornerRadius::same(14), Stroke::new(1.0 + s * 0.4, op(alpha(if sel { ACCENT_LIGHT } else { SUB }, (40.0 + s * 170.0 + h * 50.0) as u8))), egui::StrokeKind::Inside);
-                // Punkt links: gefüllt = gewählt, Ring = Standard
-                let dot = egui::pos2(r.left() + 12.0, r.center().y);
-                p.circle_stroke(dot, 3.6, Stroke::new(1.2, op(if standard { GOLD } else { MUTED })));
-                if s > 0.01 {
-                    p.circle_filled(dot, 2.4 * s, op(ACCENT_LIGHT));
-                }
-                p.text(egui::pos2(r.left() + 21.0, r.center().y), Align2::LEFT_CENTER, &label, FontId::proportional(13.0), op(lerp_color(SUB, TEXT, s.max(h))));
-                p.text(egui::pos2(r.left() + 25.0 + g1.size().x, r.center().y + 0.5), Align2::LEFT_CENTER, &sub, FontId::proportional(10.5), op(if standard { GOLD } else { wr_color(o.winrate() as f32) }));
+                // gewählt = helle Fläche mit dunkler Schrift
+                p.rect_filled(r, CornerRadius::same(R), op(lerp_color(lerp_color(CARD2, HOVER, h), TEXT, s)));
+                let sub_col = if standard { GOLD } else { wr_color(o.winrate() as f32) };
+                p.text(egui::pos2(r.left() + 11.0, r.center().y), Align2::LEFT_CENTER, &label, bold(13.0), op(lerp_color(lerp_color(SUB, TEXT, h), INK, s)));
+                p.text(egui::pos2(r.left() + 17.0 + g1.size().x, r.center().y + 0.5), Align2::LEFT_CENTER, &sub, FontId::proportional(11.0), op(lerp_color(sub_col, INK, s)));
                 let tip = format!("{}\n{}\n{}", tr(format!("{}-Build", label)), tr(o.style.hint()), tr(format!("{:.0} Spiele · {:.0} % Siege", o.games, o.winrate())));
                 let tip = if standard { format!("{tip}\n{}", tr("Standard: der häufigste Build auf diesem Champion")) } else { tip };
                 if resp.on_hover_text(tip).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() && !sel {
@@ -287,17 +278,17 @@ impl App {
         self.drawn.standard_row = true;
         let label = plan.standard.map_or(String::new(), |s| tr(s.label()));
         let mut back = false;
-        Frame::NONE.fill(CARD2).corner_radius(8).inner_margin(Margin::symmetric(8, 6)).show(ui, |ui| {
+        Frame::NONE.fill(CARD2).corner_radius(R).inner_margin(Margin::symmetric(8, 6)).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
-                ui.label(rt(format!("{} ({label})", tr("Standard"))).size(11.5).strong().color(GOLD));
+                ui.label(rt(format!("{} ({label})", tr("Standard"))).size(11.5).bold().color(GOLD));
                 for id in &plan.standard_core {
                     let r = self.item_icon(ui, *id, 24.0);
                     r.on_hover_text(ddragon::item_name(*id));
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if glass_button(ui, rt("Zurück zum Standard").size(11.5).color(ACCENT_LIGHT), MUTED).clicked() {
+                    if btn(ui, rt("Zurück zum Standard").size(12.0), false).clicked() {
                         back = true;
                     }
                 });
@@ -328,10 +319,7 @@ impl App {
                     let r = self.item_icon(ui, p.id, icon);
                     let icon_rect = r.rect;
                     r.on_hover_text(tr(format!("{}\n{:.0} Spiele · {:.0}% Siegquote", ddragon::item_name(p.id), p.games, p.winrate())));
-                    // Nummer oben links
-                    let badge = Rect::from_center_size(icon_rect.left_top() + vec2(3.0, 3.0), vec2(17.0, 17.0));
-                    ui.painter().circle_filled(badge.center(), 8.5, ACCENT);
-                    ui.painter().text(badge.center(), Align2::CENTER_CENTER, (i + 1).to_string(), FontId::proportional(10.5), Color32::WHITE);
+                    step_number(ui.painter(), icon_rect, i + 1);
                     ui.add(egui::Label::new(rt(ddragon::item_name(p.id)).size(11.5).color(SUB)).wrap());
                     ui.label(rt(format!("{:.0} %", p.winrate())).size(10.5).color(wr_color(p.winrate() as f32)));
                 });
@@ -367,16 +355,16 @@ impl App {
         let t = self.appear(ui, ("ov_runes", b.champion), 0.0, 0.18);
         ui.scope(|ui| {
             ui.multiply_opacity(t);
-            glass_card(ui, |ui| {
+            card(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.label(rt("Runen & Zauber").size(15.5).strong().color(TEXT));
+                ui.label(rt("Runen & Zauber").size(17.0).head().color(TEXT));
                 ui.add_space(6.0);
                 let Some(r) = &b.runes else {
                     ui.label(rt("Runen: keine Empfehlung erhalten").size(12.5).color(MUTED));
                     return;
                 };
                 ui.horizontal(|ui| {
-                    ui.label(rt(format!("{} + {}", ddragon::style_name(r.primary), ddragon::style_name(r.secondary))).size(12.5).strong().color(rgb(ddragon::style_color(r.primary))));
+                    ui.label(rt(format!("{} + {}", ddragon::style_name(r.primary), ddragon::style_name(r.secondary))).size(12.5).bold().color(rgb(ddragon::style_color(r.primary))));
                     ui.add_space(4.0);
                     ui.add(egui::Label::new(rt(format!("· {}", tr(&r.source))).size(11.5).color(MUTED)).truncate());
                 });
@@ -407,13 +395,13 @@ impl App {
                 // Statuswerte: Data Dragon hat dafür keine Bilder, also als Text
                 if r.perks.len() > 6 {
                     ui.add_space(8.0);
-                    small_caps(ui, "STATUSWERTE");
+                    sub_label(ui, "Statuswerte");
                     let names: Vec<String> = r.perks.iter().skip(6).map(|id| tr(ddragon::rune_name(*id))).collect();
                     fit_label(ui, &names.join(" · "), 12.5, SUB);
                 }
                 if let Some((a, s2)) = r.spells {
                     ui.add_space(8.0);
-                    small_caps(ui, "BESCHWÖRERZAUBER");
+                    sub_label(ui, "Beschwörerzauber");
                     ui.horizontal(|ui| {
                         for k in [a, s2] {
                             self.spell_icon(ui, k, 30.0);
@@ -435,9 +423,9 @@ impl App {
         let mut open = false;
         ui.scope(|ui| {
             ui.multiply_opacity(t);
-            glass_card(ui, |ui| {
+            card(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.add(egui::Label::new(rt(format!("Beste Augmente für {} · ARAM: Mayhem", ddragon::champion_name(champ))).size(15.5).strong().color(TEXT)).truncate());
+                ui.add(egui::Label::new(rt(format!("Beste Augmente für {} · ARAM: Mayhem", ddragon::champion_name(champ))).size(17.0).head().color(TEXT)).truncate());
                 if data.0.is_empty() {
                     ui.add_space(6.0);
                     ui.label(rt("Für diesen Champion gibt es noch keine Augment-Daten.").size(12.5).color(MUTED));
@@ -473,7 +461,7 @@ impl App {
                     }
                 }
                 ui.add_space(6.0);
-                if glass_button(ui, rt("Alle Augmente ›").size(12.5).color(ACCENT_LIGHT), MUTED).clicked() {
+                if btn(ui, rt("Alle Augmente ›").size(12.5), false).clicked() {
                     open = true;
                 }
             });
@@ -486,7 +474,7 @@ impl App {
 
     fn augment_column(&mut self, ui: &mut Ui, rarity: usize, list: &[meta::AugmentPick], per_row: usize) {
         let (label, color) = pages::rarity(rarity);
-        ui.label(rt(tr(label).to_uppercase()).size(11.5).strong().color(color));
+        ui.label(rt(label).size(13.5).bold().color(color));
         ui.add_space(2.0);
         if list.is_empty() {
             ui.label(rt("–").color(MUTED));
@@ -494,7 +482,7 @@ impl App {
         let gap = 6.0;
         let w = (ui.available_width() - gap * (per_row as f32 - 1.0)) / per_row as f32;
         for (ci, chunk) in list.chunks(per_row).enumerate() {
-            ui.horizontal(|ui| {
+            ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = gap;
                 for (j, p) in chunk.iter().enumerate() {
                     let k = rarity * 4 + ci * per_row + j;
@@ -522,18 +510,17 @@ impl App {
         let fill = lerp_color(CARD2, HOVER, h);
         ui.multiply_opacity(t);
         // herein gleiten (von links), beim Überfahren leicht anheben
-        let shift = egui::emath::TSTransform::from_translation(vec2(-(1.0 - t) * 14.0, -h * 1.5));
-        let resp = ui.with_visual_transform(shift, |ui| Frame::NONE.fill(fill).corner_radius(8).inner_margin(Margin::symmetric(8, 5)).stroke(Stroke::new(1.0, alpha(color, (h * 90.0) as u8))).show(ui, |ui| {
+        let shift = egui::emath::TSTransform::from_translation(vec2(-(1.0 - t) * 8.0, 0.0));
+        let resp = ui.with_visual_transform(shift, |ui| Frame::NONE.fill(fill).corner_radius(R).inner_margin(Margin::symmetric(8, 5)).stroke(Stroke::new(1.0, alpha(color, (h * 90.0) as u8))).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 7.0;
                 let r = self.augment_icon(ui, p.id, 28.0);
-                ui.painter().rect_stroke(r.rect, CornerRadius::same(5), Stroke::new(1.2, alpha(color, 200)), egui::StrokeKind::Outside);
+                ui.painter().rect_stroke(r.rect, CornerRadius::same(3), Stroke::new(1.0, alpha(color, 170)), egui::StrokeKind::Outside);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let score = shown.round() as i64;
                     let (br, _) = ui.allocate_exact_size(vec2(32.0, 22.0), Sense::hover());
-                    ui.painter().rect_filled(br, CornerRadius::same(6), alpha(wr_color(p.score as f32), 45));
-                    ui.painter().text(br.center(), Align2::CENTER_CENTER, score.to_string(), FontId::proportional(12.0), wr_color(p.score as f32));
+                    ui.painter().text(br.right_center(), Align2::RIGHT_CENTER, score.to_string(), bold(14.0), wr_color(p.score as f32));
                     ui.with_layout(Layout::top_down(Align::Min), |ui| {
                         ui.spacing_mut().item_spacing.y = 0.0;
                         fit_label(ui, &crate::gamedata::augment_name(p.id), 12.5, TEXT);
@@ -567,10 +554,4 @@ fn position_label(pos: &str) -> &'static str {
         "UTILITY" => "Support",
         _ => "",
     }
-}
-
-/// Kleine Überschrift in Großbuchstaben (übersetzt).
-fn small_caps(ui: &mut Ui, t: &str) {
-    ui.label(RichText::new(tr(t)).size(10.5).strong().color(MUTED));
-    ui.add_space(2.0);
 }

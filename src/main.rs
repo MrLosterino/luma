@@ -323,6 +323,8 @@ fn self_test(out: &PathBuf) -> bool {
     // hud: die Oberfläche einmal ohne Fenster zeichnen und zählen, was sichtbar ist
     let ctx = egui::Context::default();
     let mut app = ui::App::new(&ctx, shared.clone(), tx.clone(), settings.clone(), None);
+    // die Prüfung misst die Animationen, auch wenn sie in Windows ausgeschaltet sind
+    ui::REDUCED_MOTION.store(false, std::sync::atomic::Ordering::Relaxed);
     let raw = || egui::RawInput {
         screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1360.0, 820.0))),
         ..Default::default()
@@ -689,13 +691,14 @@ fn self_test(out: &PathBuf) -> bool {
         ctx.run_ui(raw(), |ui| app.draw(ui)).textures_delta.clear();
     }
     let update_card = app.drawn.update_card;
-    // Design nach den Vorlagen: Bento-Raster auf „Champions“, Aurora-Schleier im
-    // Hintergrund, Glas-Knöpfe (Übersicht) und Lichtringe im Statusfeld (Startseite).
+    // Design-System (DESIGN.md): Tabelle „So entsteht dein Build“ auf „Champions“, weiter
+    // unten Schnellsuche, Meldungs-Stapel, rollende Zahlen, „Spiel gefunden“ und Ruhe bei
+    // ausgeschalteten Windows-Animationen.
     app.page = ui::Page::Build;
     for _ in 0..2 {
         ctx.run_ui(raw(), |ui| app.draw(ui)).textures_delta.clear();
     }
-    let bento = app.drawn.bento_tiles;
+    let sources = app.drawn.source_rows;
     // Champion-Seite (statt „Runen & Items“): alle Champions als Kacheln, dann ein Champion
     // mit mehreren Build-Stilen in ARAM: Mayhem → 4 Modus-Reiter, Meta- und Off-Meta-Builds.
     let home_tiles = app.drawn.champ_tiles;
@@ -778,20 +781,55 @@ fn self_test(out: &PathBuf) -> bool {
     let champs_ok = home_tiles >= 50 && home_pills == 5 && home_sorts == 4 && sorted && sections >= 2 && borrowed && filter_tags >= 10 && roles_ok && champ_view.0 == 4 && champ_view.1 && champ_view.2 >= 1;
     app.page = ui::Page::Live;
     let load = |a: &std::sync::atomic::AtomicU32| a.load(std::sync::atomic::Ordering::Relaxed);
-    let (a0, g0) = (load(&ui::AURORA_DRAWS), load(&ui::GLASS_BUTTONS));
+    let r0 = load(&ui::ROLLED);
+    app.test_phase = Some("ReadyCheck".into());
     for _ in 0..2 {
         ctx.run_ui(raw(), |ui| app.draw(ui)).textures_delta.clear();
     }
-    let (aurora, glass) = (load(&ui::AURORA_DRAWS) - a0, load(&ui::GLASS_BUTTONS) - g0);
-    app.test_phase = Some("Lobby".into());
-    let r0 = load(&ui::HERO_RINGS);
-    for _ in 0..2 {
-        ctx.run_ui(raw(), |ui| app.draw(ui)).textures_delta.clear();
-    }
-    let rings = load(&ui::HERO_RINGS) - r0;
+    let found_panel = app.drawn.found_panel;
     app.test_phase = None;
-    let design = (bento, aurora, glass, rings);
-    let design_ok = bento >= 5 && aurora >= 2 && glass >= 1 && rings >= 2;
+    for _ in 0..2 {
+        ctx.run_ui(raw(), |ui| app.draw(ui)).textures_delta.clear();
+    }
+    let rolled = load(&ui::ROLLED) - r0;
+    // Schnellsuche nur mit der Tastatur: Strg+K, „tier“ tippen, Enter → Tier-Liste offen
+    let key = |k: egui::Key, m: egui::Modifiers| {
+        let mut i = raw();
+        i.events.push(egui::Event::ModifiersChanged(m));
+        i.events.push(egui::Event::Key { key: k, physical_key: None, pressed: true, repeat: false, modifiers: m });
+        i
+    };
+    ctx.run_ui(key(egui::Key::K, egui::Modifiers::COMMAND), |ui| app.draw(ui)).textures_delta.clear();
+    let palette_all = {
+        ctx.run_ui(raw(), |ui| app.draw(ui)).textures_delta.clear();
+        app.drawn.palette_rows
+    };
+    let mut typed = raw();
+    typed.events.push(egui::Event::ModifiersChanged(egui::Modifiers::NONE));
+    typed.events.push(egui::Event::Text("tier".into()));
+    ctx.run_ui(typed, |ui| app.draw(ui)).textures_delta.clear();
+    ctx.run_ui(raw(), |ui| app.draw(ui)).textures_delta.clear();
+    let palette_hits = app.drawn.palette_rows;
+    ctx.run_ui(key(egui::Key::Enter, egui::Modifiers::NONE), |ui| app.draw(ui)).textures_delta.clear();
+    let palette_ok = palette_all >= 14 && palette_hits >= 1 && palette_hits < palette_all && !app.palette.open && app.page == ui::Page::TierList;
+    app.page = ui::Page::Live;
+    // Animationen in Windows aus: nichts blendet ein, keine Zier-Neuzeichnung
+    ui::REDUCED_MOTION.store(true, std::sync::atomic::Ordering::Relaxed);
+    let d0 = load(&ui::DECOR_REPAINTS);
+    app.page = ui::Page::Profile;
+    // die Testuhr darf nie zurückspringen (Bilder ohne Zeitangabe haben sie weitergestellt)
+    clock = clock.max(ctx.input(|i| i.time));
+    let mut reduced_anim = 0;
+    for _ in 0..3 {
+        clock += 0.05;
+        ctx.run_ui(focus(clock, true), |ui| app.draw(ui)).textures_delta.clear();
+        reduced_anim += app.drawn.animating;
+    }
+    let reduced = (reduced_anim, load(&ui::DECOR_REPAINTS) - d0);
+    ui::REDUCED_MOTION.store(false, std::sync::atomic::Ordering::Relaxed);
+    app.page = ui::Page::Live;
+    let design = (sources, palette_all, palette_hits, palette_ok, rolled, found_panel, reduced);
+    let design_ok = sources == 5 && palette_ok && rolled >= 1 && found_panel && reduced == (0, 0);
     // Bildzeit je Seite (Zeichnen + Zerlegen in Dreiecke), Mittel über 30 Bilder
     let mut frame_ms = Vec::new();
     for (name, page) in [("Live", ui::Page::Live), ("Profil", ui::Page::Profile), ("Tier", ui::Page::TierList), ("Augmente", ui::Page::Augments), ("TFT", ui::Page::Tft), ("News", ui::Page::News), ("Pick&Ban", ui::Page::PickBan)] {
@@ -809,7 +847,7 @@ fn self_test(out: &PathBuf) -> bool {
     }
     let hud_ok = update_card && check_rows == checks::POINTS.len() && sizes_ok && en_ok && live.overview && live.overview_first && calm_ok && nav_ok && live.status_bar && live.player_rows >= 10 && live.rows_with_stats >= 10 && detail && search_ok && profile_ok && meta_ok && decor_ok && toasts_ok && party_ok && known_rows >= 3 && idle_ok && styles_ok && style_cmd_ok && design_ok && champs_ok;
     let hud_detail = format!(
-        "Statusleiste {}, Spielerzeilen {}, davon mit Statistik {}, Build-Karte {}, eingebettete Detailansicht {}, Suchseite (mittig, Spieler-Karten) {:?}, nach „Neue Suche“ {}, Spielersuche gefunden {}, Anzeigetafel-Zeilen {}, anklickbare Spielernamen {}; Profil: Heute-Karte {}, Abschnitte {}, Spielkarten {}, Champion-Karten {}, LP-Diagramm {}, eigene Spiele {}, LP-Punkte {}, ganze Spiele geladen {}; Aktualisieren: Seite blieb stehen {}, Spielkarten währenddessen mind. {}, fertig {}; Meta-Seiten gezeichnet {}, Tier-Liste Champions {}, Augment-Karten {}, TFT-Items {}, News-Blöcke {}, Pick-&-Ban-Listen {}; ruhig (eingeschwungen/nach Pause/nach neuen Daten) Live {:?}, Profil {:?}, Tier {:?}; Seitenleiste (Einträge, eingeklappt) normal {:?}, auf Meta-Seite {:?}, eingeklappt {:?}; Übersicht (gezeichnet, vor den Spielern, Items, Spielerzeilen) bei 1520×940 {:?}, 1360×820 {:?}, 980×620 {:?}; Englisch: Spielerzeilen {}, Übersetzung {}; Selbstprüfung Zeilen {}; Update-Karte {}; Zier-Neuzeichnen im Hintergrund/aktiv {:?}; Kurzmeldungen sichtbar {} / nach 6 s {}; Partys: markierte Zeilen {}, Spieler {}, Gruppen {}; Letztes Spiel {}, Form {}, „Kennst du schon“-Zeilen {}; Symbole Seitenleiste {:?}, Werte-Symbole {}; Startseite (Profilkopf, Letztes Spiel, Heute, Spielkarten) {:?}; Build-Stile: {}; {}; Design (Bento-Kacheln, Aurora, Glas-Knöpfe, Lichtringe) {:?}; Champion-Seite: Kacheln {}, Modus-Filter {}, Sortierknöpfe {}, nach Stufe sortiert {} in {} Stufen-Abschnitten, Hinweis „Build aus anderem Modus“ {}, Stufen im Filter {}, Kluft-Rollen (Knöpfe, Champions mit Stufe je Rolle, Stufen S+/S/A/B/C/D in „Alle Rollen“) {:?}, {} mit (Modus-Reiter, Meta-Build, Off-Meta-Builds) {:?}; Bildzeit ms: {}",
+        "Statusleiste {}, Spielerzeilen {}, davon mit Statistik {}, Build-Karte {}, eingebettete Detailansicht {}, Suchseite (mittig, Spieler-Karten) {:?}, nach „Neue Suche“ {}, Spielersuche gefunden {}, Anzeigetafel-Zeilen {}, anklickbare Spielernamen {}; Profil: Heute-Karte {}, Abschnitte {}, Spielkarten {}, Champion-Karten {}, LP-Diagramm {}, eigene Spiele {}, LP-Punkte {}, ganze Spiele geladen {}; Aktualisieren: Seite blieb stehen {}, Spielkarten währenddessen mind. {}, fertig {}; Meta-Seiten gezeichnet {}, Tier-Liste Champions {}, Augment-Karten {}, TFT-Items {}, News-Blöcke {}, Pick-&-Ban-Listen {}; ruhig (eingeschwungen/nach Pause/nach neuen Daten) Live {:?}, Profil {:?}, Tier {:?}; Seitenleiste (Einträge, eingeklappt) normal {:?}, auf Meta-Seite {:?}, eingeklappt {:?}; Übersicht (gezeichnet, vor den Spielern, Items, Spielerzeilen) bei 1520×940 {:?}, 1360×820 {:?}, 980×620 {:?}; Englisch: Spielerzeilen {}, Übersetzung {}; Selbstprüfung Zeilen {}; Update-Karte {}; Zier-Neuzeichnen im Hintergrund/aktiv {:?}; Kurzmeldungen sichtbar {} / nach 6 s {}; Partys: markierte Zeilen {}, Spieler {}, Gruppen {}; Letztes Spiel {}, Form {}, „Kennst du schon“-Zeilen {}; Symbole Seitenleiste {:?}, Werte-Symbole {}; Startseite (Profilkopf, Letztes Spiel, Heute, Spielkarten) {:?}; Build-Stile: {}; {}; Design (Quellen-Zeilen, Schnellsuche alle/„tier“/per Tastatur geöffnet, rollende Zahlen, „Spiel gefunden“-Feld, Einblendungen+Zier bei „Animationen aus“) {:?}; Champion-Seite: Kacheln {}, Modus-Filter {}, Sortierknöpfe {}, nach Stufe sortiert {} in {} Stufen-Abschnitten, Hinweis „Build aus anderem Modus“ {}, Stufen im Filter {}, Kluft-Rollen (Knöpfe, Champions mit Stufe je Rolle, Stufen S+/S/A/B/C/D in „Alle Rollen“) {:?}, {} mit (Modus-Reiter, Meta-Build, Off-Meta-Builds) {:?}; Bildzeit ms: {}",
         live.status_bar, live.player_rows, live.rows_with_stats, live.build_card, detail, search_home, search_back, found.is_some(), board_rows, links,
         prof[0].today_card, prof[0].profile_sections, prof[0].match_cards, prof[1].pool_cards, prof[2].lp_chart, my_games, lp_points, details, kept, if min_cards == usize::MAX { 0 } else { min_cards }, refreshed,
         meta.iter().filter(|d| d.meta_page).count(), meta[0].tier_rows, meta[1].augment_cards, meta[2].tft_items, meta[3].news_blocks, meta[4].pickban_lists, calm[0], calm[1], calm[2], nav[0], nav[1], nav[2], sizes[0], sizes[1], sizes[2], en_rows, en_ok, check_rows, update_card, decor, toasts, toasts_after, live.party_rows, parties.len(), party_colors.len(), prof[0].last_game_card, prof[0].form_section, known_rows, nav_icons, prof[0].stat_icons, idle, styles_detail, style_cmd_detail, design, home_tiles, home_pills, home_sorts, sorted, sections, borrowed, filter_tags, roles_view, multi.map(ddragon::champion_name).unwrap_or_default(), champ_view, frame_ms.join(", ")

@@ -11,17 +11,17 @@ use std::rc::Rc;
 
 /// Farben der Stufen S+, S, A, B, C, D.
 pub const TIER_COLORS: [Color32; 6] = [
-    Color32::from_rgb(0xff, 0x6b, 0x7d),
-    Color32::from_rgb(0xf2, 0xb5, 0x3a),
-    Color32::from_rgb(0x2f, 0xc4, 0xa8),
-    Color32::from_rgb(0x5b, 0x8d, 0xef),
-    Color32::from_rgb(0xa0, 0x7c, 0xd8),
-    Color32::from_rgb(0x70, 0x7b, 0x92),
+    Color32::from_rgb(0xe8, 0x6f, 0x5f),
+    Color32::from_rgb(0xe2, 0xb9, 0x58),
+    Color32::from_rgb(0x86, 0xbd, 0x72),
+    Color32::from_rgb(0x6f, 0xa8, 0xdc),
+    Color32::from_rgb(0xa9, 0xa0, 0x92),
+    Color32::from_rgb(0x7a, 0x72, 0x67),
 ];
 const RARITY: [(&str, Color32); 3] = [
-    ("Prismatisch", Color32::from_rgb(0xd0, 0x8c, 0xff)),
-    ("Gold", Color32::from_rgb(0xf2, 0xc2, 0x4b)),
-    ("Silber", Color32::from_rgb(0xb9, 0xc6, 0xd8)),
+    ("Prismatisch", Color32::from_rgb(0xdb, 0xa5, 0xc6)),
+    ("Gold", Color32::from_rgb(0xe2, 0xb9, 0x58)),
+    ("Silber", Color32::from_rgb(0xbd, 0xbb, 0xb4)),
 ];
 /// Augmente je Seltenheit auf der Augment-Seite.
 pub const AUGMENTS_PER_RARITY: usize = 8;
@@ -93,38 +93,19 @@ fn db_key(db: &builds::ItemDb) -> (usize, usize) {
     (db.samples.len(), db.community.len() + db.luma_augments.len())
 }
 
-/// Seitenkopf: Titel und Untertitel.
-fn page_header(ui: &mut Ui, title: &str, sub: &str) {
-    ui.label(rt(title).size(24.0).strong().color(TEXT));
-    if !sub.is_empty() {
-        ui.label(rt(sub).size(13.0).color(MUTED));
-    }
-    ui.add_space(10.0);
-}
-
-/// Reiter als Pillen; gibt true zurück, wenn gewechselt wurde.
+/// Reiter; gibt true zurück, wenn gewechselt wurde.
 fn pill_tabs(ui: &mut Ui, key: &str, labels: &[&str], sel: &mut usize) -> bool {
     let mut changed = false;
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
-        for (i, l) in labels.iter().enumerate() {
-            let galley = ui.painter().layout_no_wrap(tr(&(l.to_string())), FontId::proportional(13.5), TEXT);
-            let (rect, resp) = ui.allocate_exact_size(vec2(galley.size().x + 24.0, 30.0), Sense::click());
-            let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
-            let on = *sel == i;
-            let a = ui.ctx().animate_bool_with_time(ui.scope_id().with((key, i)), on, 0.18);
-            let h = ui.ctx().animate_bool_with_time(resp.id.with("h"), resp.hovered(), 0.12);
-            let fill = lerp_color(lerp_color(CARD, CARD2, h), alpha(ACCENT, 70), a);
-            ui.painter().rect_filled(rect, CornerRadius::same(15), fill);
-            if a > 0.01 {
-                ui.painter().rect_stroke(rect, CornerRadius::same(15), Stroke::new(1.0, alpha(ACCENT_LIGHT, (a * 160.0) as u8)), egui::StrokeKind::Inside);
+    ui.push_id(key, |ui| {
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+            for (i, l) in labels.iter().enumerate() {
+                if tab(ui, &tr(*l), *sel == i).clicked() && *sel != i {
+                    *sel = i;
+                    changed = true;
+                }
             }
-            ui.painter().galley(pos2(rect.left() + 12.0, rect.center().y - galley.size().y / 2.0), galley, lerp_color(SUB, Color32::WHITE, a));
-            if resp.clicked() && !on {
-                *sel = i;
-                changed = true;
-            }
-        }
+        });
     });
     changed
 }
@@ -132,9 +113,9 @@ fn pill_tabs(ui: &mut Ui, key: &str, labels: &[&str], sel: &mut usize) -> bool {
 /// Kleine Stufen-Plakette (S, A, …).
 fn tier_badge(p: &egui::Painter, rect: Rect, tier: usize) {
     let t = tier.min(meta::TIERS.len() - 1);
-    p.rect_filled(rect, CornerRadius::same((rect.height() * 0.3) as u8), TIER_COLORS[t]);
-    let size = if meta::TIERS[t].len() > 1 { 0.5 } else { 0.62 };
-    p.text(rect.center(), Align2::CENTER_CENTER, meta::TIERS[t], FontId::proportional(rect.height() * size), BG);
+    p.rect_filled(rect, CornerRadius::same(3), TIER_COLORS[t]);
+    let size = if meta::TIERS[t].len() > 1 { 0.54 } else { 0.64 };
+    p.text(rect.center(), Align2::CENTER_CENTER, meta::TIERS[t], bold(rect.height() * size), INK);
 }
 
 fn wr_col(wr: f64) -> Color32 {
@@ -160,7 +141,7 @@ impl App {
 
     pub(super) fn page_tierlist(&mut self, ui: &mut Ui, s: &Shared) {
         self.drawn.meta_page = true;
-        page_header(ui, "Tier-Liste", "Die stärksten Champions je Modus – aus allen Spielen, die LUMA gesehen hat");
+        page_title(ui, "Tier-Liste", "Die stärksten Champions je Modus – aus allen Spielen, die LUMA gesehen hat");
         let labels: Vec<&str> = meta::MODES.iter().map(|m| m.1).collect();
         let mut mode = self.meta.tier_mode.min(meta::MODES.len() - 1);
         if pill_tabs(ui, "tiermode", &labels, &mut mode) {
@@ -170,7 +151,7 @@ impl App {
         }
         let group = meta::MODES[mode].0;
         ui.add_space(8.0);
-        ui.horizontal(|ui| {
+        ui.horizontal_top(|ui| {
             ui.add(egui::TextEdit::singleline(&mut self.meta.tier_search).hint_text(tr("Champion suchen …")).desired_width(220.0));
             if group == "SR" {
                 ui.add_space(8.0);
@@ -191,14 +172,14 @@ impl App {
             "Stufe nach Platz: etwa 5 % S+, 12 % S, 23 % A, 25 % B, 20 % C, 15 % D"
         }).size(11.5).color(MUTED))
         .on_hover_text(tr("Wertung: Siegquote (bei wenigen Spielen zum Schnitt hin geglättet) plus etwas Beliebtheit. Die Stufe kommt vom Platz in der Liste, nicht von festen Grenzen."));
-        ui.add_space(10.0);
+        ui.add_space(20.0);
         if let Some(c) = self.meta.tier_sel {
             let row = list.rows.iter().find(|r| r.champion == c).cloned();
             self.tier_detail(ui, s, group, c, row);
             ui.add_space(10.0);
         }
         if list.rows.is_empty() {
-            glass_card(ui, |ui| {
+            card(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.label(rt("Noch zu wenige Spiele in diesem Modus.").size(15.0).color(TEXT));
                 ui.label(rt("Die Liste füllt sich mit jedem Spiel – auch mit den Spielen deiner Mitspieler und gesuchter Spieler.").size(12.5).color(MUTED));
@@ -218,61 +199,57 @@ impl App {
                 continue;
             }
             self.tier_band(ui, tier, &rows, &mut shown);
-            ui.add_space(10.0);
+            ui.add_space(18.0);
         }
         self.drawn.tier_rows = shown;
     }
 
     fn tier_band(&mut self, ui: &mut Ui, tier: usize, rows: &[meta::TierRow], shown: &mut usize) {
-        let col = TIER_COLORS[tier];
         let bg = ui.painter().add(egui::Shape::Noop);
+        let full = ui.available_width();
         let resp = ui.horizontal_top(|ui| {
             ui.add_space(74.0);
             let w = ui.available_width() - 10.0;
             ui.allocate_ui_with_layout(vec2(w, 0.0), Layout::left_to_right(Align::Min).with_main_wrap(true), |ui| {
                 ui.set_width(w);
-                ui.add_space(0.0);
                 ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
-                ui.add_space(2.0);
                 for r in rows {
-                    self.tier_tile(ui, r, col, *shown);
+                    self.tier_tile(ui, r, *shown);
                     *shown += 1;
                 }
             });
         });
-        let r = resp.response.rect.expand2(vec2(0.0, 10.0));
+        let mut r = resp.response.rect.expand2(vec2(0.0, 10.0));
+        r.set_width(full);
         let block = Rect::from_min_size(r.min, vec2(62.0, r.height()));
         let badge = Rect::from_center_size(pos2(block.center().x, r.top() + 34.0), vec2(36.0, 36.0));
-        // Glas-Reihe: neutrale, durchscheinende Fläche mit Haarlinie; die Stufenfarbe nur als
-        // schmale Kante links und im Abzeichen (statt farbig getönter Bänder)
+        // Reihe: deckende Fläche, links durch eine Linie getrennt die Stufe
         let shapes = vec![
-            egui::Shape::rect_filled(r, CornerRadius::same(14), GLASS_FILL),
-            egui::Shape::rect_stroke(r, CornerRadius::same(14), Stroke::new(1.0, Color32::from_white_alpha(GLASS_EDGE_ALPHA)), egui::StrokeKind::Inside),
-            egui::Shape::rect_filled(Rect::from_min_size(block.min + vec2(0.0, 14.0), vec2(3.0, (block.height() - 28.0).max(4.0))), CornerRadius::same(2), alpha(col, 200)),
+            egui::Shape::rect_filled(r, CornerRadius::same(R_CARD), CARD),
+            egui::Shape::rect_stroke(r, CornerRadius::same(R_CARD), Stroke::new(1.0, HAIRLINE), egui::StrokeKind::Inside),
+            egui::Shape::line_segment([pos2(block.right(), r.top() + 1.0), pos2(block.right(), r.bottom() - 1.0)], Stroke::new(1.0, HAIRLINE)),
         ];
         ui.painter().set(bg, egui::Shape::Vec(shapes));
-        glass_light(ui.painter(), r, 14.0);
         tier_badge(ui.painter(), badge, tier);
         ui.add_space(6.0);
     }
 
-    fn tier_tile(&mut self, ui: &mut Ui, r: &meta::TierRow, col: Color32, idx: usize) {
+    fn tier_tile(&mut self, ui: &mut Ui, r: &meta::TierRow, idx: usize) {
         let t = self.appear_late(ui, ("tiertile", r.champion, self.meta.tier_mode, self.meta.tier_role), (idx.min(30)) as f64 * 0.012, 0.3);
-        let (rect, resp) = ui.allocate_exact_size(vec2(158.0, 50.0), Sense::click());
+        let (rect, resp) = ui.allocate_exact_size(vec2(186.0, 50.0), Sense::click());
         let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
         let sel = self.meta.tier_sel == Some(r.champion);
         let h = ui.ctx().animate_bool_with_time(resp.id.with("h"), resp.hovered() || sel, 0.12);
-        let mut c = ui.new_child(egui::UiBuilder::new().max_rect(rect.translate(vec2(0.0, (1.0 - t) * 8.0))).layout(Layout::left_to_right(Align::Center)));
+        let mut c = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(Layout::left_to_right(Align::Center)));
         c.multiply_opacity(t);
-        c.painter().rect_filled(rect, CornerRadius::same(8), alpha(CARD2, (h * 200.0) as u8));
+        c.painter().rect_filled(rect, CornerRadius::same(R), alpha(CARD2, (h * 255.0) as u8));
         c.add_space(4.0);
-        let ir = self.champ_icon(&mut c, r.champion, 40.0);
-        c.painter().rect_stroke(ir.rect.expand(1.0), CornerRadius::same(8), Stroke::new(1.6, col), egui::StrokeKind::Outside);
+        self.champ_icon(&mut c, r.champion, 40.0);
         c.add_space(4.0);
         c.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             ui.add_space(5.0);
-            ui.add(egui::Label::new(rt(ddragon::champion_name(r.champion)).size(13.0).strong().color(TEXT)).truncate());
+            ui.add(egui::Label::new(rt(ddragon::champion_name(r.champion)).size(13.0).bold().color(TEXT)).truncate());
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
                 ui.label(rt(format!("{:.1} %", r.winrate())).size(11.5).color(wr_col(r.winrate())));
@@ -297,7 +274,7 @@ impl App {
         let mut to_aug = false;
         ui.scope(|ui| {
             ui.multiply_opacity(t);
-            glass_card(ui, |ui| {
+            card(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.horizontal(|ui| {
                     let ir = self.champ_icon(ui, champ, 60.0);
@@ -306,7 +283,7 @@ impl App {
                     }
                     ui.add_space(8.0);
                     ui.vertical(|ui| {
-                        ui.label(rt(ddragon::champion_name(champ)).size(20.0).strong().color(TEXT));
+                        ui.label(rt(ddragon::champion_name(champ)).size(20.0).head().color(TEXT));
                         if let Some(r) = &row {
                             ui.label(rt(format!("Stufe {} · {:.1} % Siegquote · {} Spiele", meta::TIERS[r.tier], r.winrate(), r.games)).size(12.5).color(wr_col(r.winrate())));
                         }
@@ -321,10 +298,10 @@ impl App {
                         }
                     });
                     ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
-                        if ui.add(egui::Button::new(rt("✕").size(14.0).color(SUB)).fill(CARD2)).on_hover_text(tr("Schließen")).clicked() {
+                        if btn(ui, rt("✕").size(13.0), false).on_hover_text(tr("Schließen")).clicked() {
                             close = true;
                         }
-                        if augs.is_some() && glass_button(ui, rt("Alle Augmente ›").size(12.5).color(ACCENT_LIGHT), MUTED).clicked() {
+                        if augs.is_some() && btn(ui, rt("Alle Augmente ›").size(12.5), false).clicked() {
                             to_aug = true;
                         }
                     });
@@ -406,12 +383,12 @@ impl App {
         let col = RARITY.get(rar as usize).map(|r| r.1).unwrap_or(SUB);
         // feste Breite: Namen werden abgekürzt (…) statt Buchstabe für Buchstabe umbrochen
         let w = 176.0_f32.min(ui.available_width().max(120.0));
-        Frame::NONE.fill(CARD2).corner_radius(8).inner_margin(Margin::symmetric(6, 4)).show(ui, |ui| {
+        Frame::NONE.fill(CARD2).corner_radius(R).inner_margin(Margin::symmetric(6, 4)).show(ui, |ui| {
             ui.set_width(w - 12.0);
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
                 let r = self.augment_icon(ui, p.id, 26.0);
-                ui.painter().rect_stroke(r.rect, CornerRadius::same(5), Stroke::new(1.2, alpha(col, 200)), egui::StrokeKind::Outside);
+                ui.painter().rect_stroke(r.rect, CornerRadius::same(3), Stroke::new(1.0, alpha(col, 170)), egui::StrokeKind::Outside);
                 let name_w = ui.available_width();
                 ui.allocate_ui_with_layout(vec2(name_w, 28.0), Layout::top_down(Align::Min), |ui| {
                     ui.spacing_mut().item_spacing.y = 0.0;
@@ -427,7 +404,7 @@ impl App {
     pub(super) fn page_augments(&mut self, ui: &mut Ui, s: &Shared) {
         let harvested = (s.counters.harvested_games, s.counters.harvested_samples);
         self.drawn.meta_page = true;
-        page_header(ui, "Augmente", "ARAM: Mayhem – welche Augmente zu deinem Champion passen");
+        page_title(ui, "Augmente", "ARAM: Mayhem – welche Augmente zu deinem Champion passen");
         if harvested.0 > 0 {
             ui.label(rt(tr(format!("+{} ganze Mayhem-Spiele ausgewertet ({} Spieler-Builds mit Augmenten dazu)", harvested.0, harvested.1))).size(11.5).color(TEAL));
             ui.add_space(4.0);
@@ -469,9 +446,9 @@ impl App {
                 let click = ui.interact(r.rect, ui.scope_id().with(("augc", *c)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
                 let sel = self.meta.aug_champ == Some(*c);
                 if sel {
-                    ui.painter().rect_stroke(r.rect.expand(1.5), CornerRadius::same(8), Stroke::new(2.0, ACCENT_LIGHT), egui::StrokeKind::Outside);
+                    ui.painter().rect_stroke(r.rect.expand(1.5), CornerRadius::same(R), Stroke::new(2.0, TEXT), egui::StrokeKind::Outside);
                 } else if click.hovered() {
-                    ui.painter().rect_stroke(r.rect.expand(1.0), CornerRadius::same(8), Stroke::new(1.0, BORDER), egui::StrokeKind::Outside);
+                    ui.painter().rect_stroke(r.rect.expand(1.0), CornerRadius::same(R), Stroke::new(1.0, BORDER), egui::StrokeKind::Outside);
                 }
                 if click.clicked() {
                     self.meta.aug_champ = Some(*c);
@@ -487,7 +464,7 @@ impl App {
         ui.horizontal(|ui| {
             self.champ_icon(ui, champ, 48.0);
             ui.vertical(|ui| {
-                ui.label(rt(ddragon::champion_name(champ)).size(19.0).strong().color(TEXT));
+                ui.label(rt(ddragon::champion_name(champ)).size(19.0).head().color(TEXT));
                 ui.label(rt(format!("{} Spiele · {} Augment-Wahlen · Quelle: {}", data.1, data.0.iter().map(|p| p.games).sum::<u32>(), data.2)).size(12.0).color(MUTED));
             });
         });
@@ -515,7 +492,7 @@ impl App {
         ui.columns(3, |cols| {
             for (i, col_ui) in cols.iter_mut().enumerate() {
                 let (label, color) = RARITY[i];
-                col_ui.label(rt(tr(label).to_uppercase()).size(12.5).strong().color(color));
+                col_ui.label(rt(label).size(17.0).head().color(color));
                 col_ui.add_space(4.0);
                 for (k, p) in by_rarity[i].iter().enumerate() {
                     self.augment_card(col_ui, p, color, k);
@@ -532,15 +509,15 @@ impl App {
         let t = self.appear(ui, ("augcard", self.meta.aug_champ, p.id), k as f64 * 0.04, 0.3);
         ui.scope(|ui| {
             ui.multiply_opacity(t);
-            Frame::NONE.fill(CARD).corner_radius(10).inner_margin(Margin::same(10)).stroke(Stroke::new(1.0, alpha(color, 50))).show(ui, |ui| {
+            Frame::NONE.fill(CARD).corner_radius(R).inner_margin(Margin::same(10)).stroke(Stroke::new(1.0, HAIRLINE)).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.horizontal(|ui| {
                     let r = self.augment_icon(ui, p.id, 36.0);
-                    ui.painter().rect_stroke(r.rect, CornerRadius::same(6), Stroke::new(1.5, alpha(color, 220)), egui::StrokeKind::Outside);
+                    ui.painter().rect_stroke(r.rect, CornerRadius::same(R), Stroke::new(1.0, alpha(color, 170)), egui::StrokeKind::Outside);
                     ui.add_space(4.0);
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 1.0;
-                        ui.add(egui::Label::new(rt(gamedata::augment_name(p.id)).size(13.5).strong().color(TEXT)).truncate());
+                        ui.add(egui::Label::new(rt(gamedata::augment_name(p.id)).size(13.5).bold().color(TEXT)).truncate());
                         if p.from_similar() {
                             ui.label(rt(format!("{} {} {}", tr("ähnliche Champions:"), p.similar_games, tr(&format!("Sp. · {:.0} % Siege", p.similar_winrate())))).size(11.5).color(TEAL));
                         } else {
@@ -549,10 +526,7 @@ impl App {
                     });
                     ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
                         let score = p.score.round() as i64;
-                        let b = ui.painter().layout_no_wrap(tr(&(score.to_string())), FontId::proportional(12.5), TEXT);
-                        let (br, _) = ui.allocate_exact_size(vec2(b.size().x + 14.0, 22.0), Sense::hover());
-                        ui.painter().rect_filled(br, CornerRadius::same(6), alpha(wr_col(p.score), 50));
-                        ui.painter().galley(pos2(br.left() + 7.0, br.center().y - b.size().y / 2.0), b, wr_col(p.score));
+                        ui.label(rt(score.to_string()).size(18.0).head().color(wr_col(p.score)));
                     });
                 });
                 ui.add_space(4.0);
@@ -573,7 +547,7 @@ impl App {
         self.drawn.meta_page = true;
         let (state, data) = gamedata::with(|g| (g.tft_state, g.tft.clone()));
         let sub = data.as_ref().map(|d| format!("Items aus Set {} – Rezepte, Embleme, Artefakte und strahlende Items", d.set_number)).unwrap_or_default();
-        page_header(ui, "TFT-Items", &sub);
+        page_title(ui, "TFT-Items", &sub);
         let Some(data) = data else {
             ui.horizontal(|ui| {
                 if state == LoadState::Loading {
@@ -622,7 +596,7 @@ impl App {
         let (name, desc) = (it.name.clone(), it.desc.clone());
         r.on_hover_ui(move |ui| {
             ui.set_max_width(300.0);
-            ui.label(rt(&name).strong().color(TEXT));
+            ui.label(rt(&name).bold().color(TEXT));
             if !desc.is_empty() {
                 ui.label(rt(&desc).size(12.0).color(SUB));
             }
@@ -634,7 +608,7 @@ impl App {
         ui.label(rt("Zeile × Spalte = kombiniertes Item. Maus darauf zeigt, was es kann.").size(12.0).color(MUTED));
         ui.add_space(6.0);
         let cell = 40.0;
-        glass_card(ui, |ui| {
+        card(ui, |ui| {
             ui.spacing_mut().item_spacing = vec2(5.0, 5.0);
             ui.horizontal(|ui| {
                 ui.allocate_exact_size(vec2(cell, cell), Sense::hover());
@@ -669,13 +643,13 @@ impl App {
     }
 
     fn tft_card(&mut self, ui: &mut Ui, it: &gamedata::TftItem, data: &gamedata::TftData) {
-        Frame::NONE.fill(CARD).corner_radius(10).inner_margin(Margin::same(10)).stroke(Stroke::new(1.0, HAIRLINE)).show(ui, |ui| {
+        Frame::NONE.fill(CARD).corner_radius(R).inner_margin(Margin::same(10)).stroke(Stroke::new(1.0, HAIRLINE)).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
                 self.tft_icon(ui, it, 40.0);
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 2.0;
-                    ui.add(egui::Label::new(rt(&it.name).size(14.0).strong().color(TEXT)).truncate());
+                    ui.add(egui::Label::new(rt(&it.name).size(14.0).bold().color(TEXT)).truncate());
                     if it.from.is_empty() && it.kind == TftKind::Emblem {
                         ui.label(rt("nicht herstellbar").size(11.0).color(MUTED));
                     }
@@ -739,7 +713,7 @@ impl App {
 
     pub(super) fn page_news(&mut self, ui: &mut Ui) {
         self.drawn.meta_page = true;
-        page_header(ui, "News", "Patchnotizen von leagueoflegends.com");
+        page_title(ui, "News", "Patchnotizen von leagueoflegends.com");
         self.news_request_list(ui.ctx());
         let list = self.meta.news.lock().unwrap().list.clone();
         let items = match list {
@@ -752,7 +726,7 @@ impl App {
             }
             Some(Err(e)) => {
                 ui.label(rt(e).color(LOSS));
-                if ui.add(accent_button("Erneut versuchen")).clicked() {
+                if btn(ui, rt("Erneut versuchen").size(13.5), true).clicked() {
                     self.meta.news.lock().unwrap().list = None;
                 }
                 return;
@@ -775,14 +749,14 @@ impl App {
                 ui.scope(|ui| {
                     ui.multiply_opacity(t);
                     let resp = Frame::NONE
-                        .fill(if sel { lerp_color(CARD, ACCENT, 0.16) } else { CARD })
-                        .corner_radius(10)
+                        .fill(if sel { CARD2 } else { CARD })
+                        .corner_radius(R)
                         .inner_margin(Margin::same(10))
-                        .stroke(Stroke::new(1.0, if sel { alpha(ACCENT_LIGHT, 140) } else { HAIRLINE }))
+                        .stroke(Stroke::new(1.0, if sel { TEXT } else { HAIRLINE }))
                         .show(ui, |ui| {
                             ui.set_width(ui.available_width());
-                            ui.label(rt(date_de(&n.date)).size(11.0).color(if i == 0 { ACCENT_LIGHT } else { MUTED }));
-                            ui.label(rt(&n.title).size(14.0).strong().color(TEXT));
+                            ui.label(rt(date_de(&n.date)).size(11.0).color(if i == 0 { TEXT } else { MUTED }));
+                            ui.label(rt(&n.title).size(14.0).bold().color(TEXT));
                             if !n.summary.is_empty() && (sel || !wide) {
                                 ui.label(rt(&n.summary).size(12.0).color(SUB));
                             }
@@ -820,17 +794,17 @@ impl App {
         let Some(url) = url else { return };
         let item = items.iter().find(|n| n.url == url);
         let art = self.meta.news.lock().unwrap().articles.get(url).cloned();
-        glass_card(ui, |ui| {
+        card(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
                 if let Some(n) = item {
                     ui.vertical(|ui| {
                         ui.label(rt(date_de(&n.date)).size(11.5).color(MUTED));
-                        ui.label(rt(&n.title).size(20.0).strong().color(TEXT));
+                        ui.label(rt(&n.title).size(20.0).head().color(TEXT));
                     });
                 }
                 ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
-                    if ui.add(egui::Button::new(rt("Im Browser öffnen ↗").size(12.0).color(SUB)).fill(CARD2)).clicked() {
+                    if btn(ui, rt("Im Browser öffnen").size(12.5), false).clicked() {
                         ui.ctx().open_url(egui::OpenUrl::new_tab(url));
                     }
                 });
@@ -857,11 +831,9 @@ impl App {
             match b {
                 Block::Section(t) => {
                     ui.add_space(12.0);
-                    ui.horizontal(|ui| {
-                        let (r, _) = ui.allocate_exact_size(vec2(4.0, 22.0), Sense::hover());
-                        ui.painter().rect_filled(r, CornerRadius::same(2), ACCENT);
-                        ui.label(rt(t).size(18.0).strong().color(TEXT));
-                    });
+                    rule(ui);
+                    ui.add_space(8.0);
+                    ui.label(rt(t).size(21.0).head().color(TEXT));
                     ui.add_space(4.0);
                 }
                 Block::Title(t) => {
@@ -870,12 +842,12 @@ impl App {
                         if let Some(c) = ddragon::champion_by_name(t) {
                             self.champ_icon(ui, c.key, 30.0);
                         }
-                        ui.label(rt(t).size(15.5).strong().color(GOLD));
+                        ui.label(rt(t).size(16.0).bold().color(TEXT));
                     });
                 }
                 Block::Detail(t) => {
                     ui.add_space(3.0);
-                    ui.label(rt(t).size(13.5).strong().color(ACCENT_LIGHT));
+                    ui.label(rt(t).size(13.5).bold().color(SUB));
                 }
                 Block::Bullet(t) => {
                     ui.horizontal_top(|ui| {
@@ -885,7 +857,7 @@ impl App {
                     });
                 }
                 Block::Quote(t) => {
-                    Frame::NONE.fill(alpha(CARD2, 160)).corner_radius(6).inner_margin(Margin::symmetric(10, 6)).show(ui, |ui| {
+                    Frame::NONE.fill(CARD2).corner_radius(R).inner_margin(Margin::symmetric(10, 6)).show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         ui.add(egui::Label::new(rt(t).size(12.5).italics().color(SUB)).wrap());
                     });
@@ -901,9 +873,9 @@ impl App {
 
     pub(super) fn page_pickban(&mut self, ui: &mut Ui, s: &Shared) {
         self.drawn.meta_page = true;
-        page_header(ui, "Pick & Ban", "LUMA bannt und wählt für dich, sobald du in der Championauswahl dran bist");
+        page_title(ui, "Pick & Ban", "LUMA bannt und wählt für dich, sobald du in der Championauswahl dran bist");
         let mut changed = false;
-        glass_card(ui, |ui| {
+        card(ui, |ui| {
             ui.set_width(ui.available_width());
             changed |= setting_toggle(ui, "Automatisch bannen", &mut self.settings.auto_ban);
             ui.label(rt("Erster freie Champion der Liste. Nie, was ein Mitspieler vorgemerkt hat.").size(11.5).color(MUTED));
@@ -917,13 +889,13 @@ impl App {
             self.meta.ban_search = q;
         });
         ui.add_space(12.0);
-        glass_card(ui, |ui| {
+        card(ui, |ui| {
             ui.set_width(ui.available_width());
             changed |= setting_toggle(ui, "Automatisch wählen", &mut self.settings.auto_pick);
             changed |= setting_toggle(ui, "Champion auch festlegen", &mut self.settings.pick_lock);
-            ui.horizontal(|ui| {
+            row(ui, 32.0, |ui| {
                 ui.label(rt("Festlegen nach").color(SUB));
-                changed |= ui.add(egui::Slider::new(&mut self.settings.pick_lock_delay, 0.0..=10.0).step_by(0.5).suffix(" s")).changed();
+                changed |= slider(ui, &mut self.settings.pick_lock_delay, 0.0..=10.0, 0.5, " s");
             });
             ui.label(rt("Bis dahin kannst du selbst umentscheiden – dann lässt LUMA deine Wahl stehen.").size(11.5).color(MUTED));
             ui.add_space(8.0);
@@ -961,13 +933,15 @@ impl App {
         self.drawn.pickban_lists += 1;
         let mut changed = false;
         let mut action: Option<(usize, i32)> = None; // (Index, −1 hoch / +1 runter / 0 weg)
-        ui.horizontal_wrapped(|ui| {
+        let wrapped = Layout::left_to_right(Align::Min).with_main_wrap(true);
+        ui.allocate_ui_with_layout(vec2(ui.available_width(), 26.0), wrapped, |ui| {
             ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
             if list.is_empty() {
                 ui.label(rt("Noch leer – unten einen Champion hinzufügen.").size(12.0).color(MUTED));
             }
             for (i, c) in list.iter().enumerate() {
-                Frame::NONE.fill(CARD2).corner_radius(8).inner_margin(Margin::symmetric(6, 4)).stroke(Stroke::new(1.0, alpha(color, if i == 0 { 160 } else { 50 }))).show(ui, |ui| {
+                Frame::NONE.fill(CARD2).corner_radius(R).inner_margin(Margin::symmetric(6, 4)).stroke(Stroke::new(1.0, if i == 0 { color } else { BORDER })).show(ui, |ui| {
+                    ui.spacing_mut().interact_size.y = 26.0;
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 4.0;
                         ui.label(rt(format!("{}.", i + 1)).size(11.5).color(MUTED));
@@ -1006,10 +980,11 @@ impl App {
             hits.truncate(8);
             let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
             let mut add = if enter { hits.first().map(|h| h.0) } else { None };
-            ui.horizontal_wrapped(|ui| {
+            ui.allocate_ui_with_layout(vec2(ui.available_width(), 26.0), wrapped, |ui| {
                 ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
                 for (c, name) in &hits {
-                    let resp = Frame::NONE.fill(CARD).corner_radius(8).inner_margin(Margin::symmetric(6, 3)).show(ui, |ui| {
+                    let resp = Frame::NONE.fill(CARD).corner_radius(R).inner_margin(Margin::symmetric(6, 3)).show(ui, |ui| {
+                        ui.spacing_mut().interact_size.y = 22.0;
                         ui.horizontal(|ui| {
                             self.champ_icon(ui, *c, 22.0);
                             ui.label(rt(format!("+ {name}")).size(12.0).color(SUB));

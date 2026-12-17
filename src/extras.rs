@@ -100,7 +100,7 @@ fn compare_col(ui: &mut Ui, icon: super::Icon, big: &str, label: &str, value: f3
             Some(false) => LOSS,
             None => TEXT,
         };
-        ui.label(rt(big).size(18.0).strong().color(col));
+        ui.label(rt(big).size(18.0).head().color(col));
         let r = ui.label(rt(label).size(11.0).color(SUB)).rect;
         super::glyphs::draw(ui.painter(), pos2(r.left() - 8.0, r.center().y), 11.0, icon, alpha(col, 200), 0.0);
         if let Some(a) = avg.filter(|a| *a > 0.0) {
@@ -136,37 +136,33 @@ impl App {
         let col = if g.win { WIN } else { LOSS };
         ui.scope(|ui| {
             ui.multiply_opacity(t);
-            ui.add_space((1.0 - t) * 12.0);
-            let bg = ui.painter().add(egui::Shape::Noop);
-            let resp = glass_card(ui, |ui| {
+            card(ui, |ui| {
                 ui.set_width(ui.available_width());
                 let mut better = 0;
                 let mut compared = 0;
-                ui.horizontal(|ui| {
-                    let icon = self.champ_icon(ui, g.champion, 56.0);
-                    ui.painter().rect_stroke(icon.rect, CornerRadius::same(11), Stroke::new(2.0, col), egui::StrokeKind::Outside);
+                row(ui, 58.0, |ui| {
+                    result_square(ui, g.win, false, 24.0);
+                    self.champ_icon(ui, g.champion, 56.0);
                     ui.add_space(6.0);
                     ui.allocate_ui_with_layout(vec2(190.0, 58.0), Layout::top_down(Align::Min), |ui| {
                         ui.spacing_mut().item_spacing.y = 1.0;
-                        ui.label(rt(format!("{} · {}", tr("LETZTES SPIEL"), ago(g.created_ms + g.duration_s * 1000))).size(11.0).strong().color(MUTED));
-                        ui.label(rt(if g.win { "Sieg" } else { "Niederlage" }).size(21.0).strong().color(col));
+                        ui.label(rt(format!("{} · {}", tr("Letztes Spiel"), ago(g.created_ms + g.duration_s * 1000))).size(12.5).color(MUTED));
+                        ui.label(rt(if g.win { "Sieg" } else { "Niederlage" }).size(21.0).head().color(col));
                         ui.add(egui::Label::new(rt(format!("{} · {} · {} Min", ddragon::champion_name(g.champion), stats::queue_name(g.queue_id, &g.mode), g.duration_s / 60)).size(11.5).color(SUB)).truncate());
                     });
-                    // Werte zählen beim Erscheinen hoch
-                    let cs_v = self.count(ui, ("lg-cs", g.game_id), g.cs_per_min());
-                    let dmg_v = self.count(ui, ("lg-dmg", g.game_id), g.dmg_per_min());
-                    let gold_v = self.count(ui, ("lg-gold", g.game_id), g.gold_per_min());
                     self.drawn.stat_icons += 4;
+                    // Spalten so breit, wie der Platz es zulässt
+                    let k = ((ui.available_width() - 40.0 - if lp.is_some() { 80.0 } else { 0.0 }) / 394.0).clamp(0.74, 1.0);
                     let mut add = |b: Option<bool>| {
                         if let Some(b) = b {
                             compared += 1;
                             better += b as usize;
                         }
                     };
-                    add(compare_col(ui, super::Icon::Sword, &format!("{}/{}/{}", g.kills, g.deaths, g.assists), &format!("KDA {:.2}", g.kda()), g.kda(), kda_avg, 84.0));
-                    add(compare_col(ui, super::Icon::Minion, &format!("{cs_v:.1}"), "CS/Min", g.cs_per_min(), cs_avg, 62.0));
-                    add(compare_col(ui, super::Icon::Bolt, &format!("{dmg_v:.0}"), "Schaden/Min", g.dmg_per_min(), dmg_avg, 78.0));
-                    add(compare_col(ui, super::Icon::Coin, &format!("{gold_v:.0}"), "Gold/Min", g.gold_per_min(), gold_avg, 66.0));
+                    add(compare_col(ui, super::Icon::Sword, &format!("{}/{}/{}", g.kills, g.deaths, g.assists), &format!("KDA {:.2}", g.kda()), g.kda(), kda_avg, 100.0 * k));
+                    add(compare_col(ui, super::Icon::Minion, &format!("{:.1}", g.cs_per_min()), "CS/Min", g.cs_per_min(), cs_avg, 84.0 * k));
+                    add(compare_col(ui, super::Icon::Bolt, &format!("{:.0}", g.dmg_per_min()), "Schaden/Min", g.dmg_per_min(), dmg_avg, 112.0 * k));
+                    add(compare_col(ui, super::Icon::Coin, &format!("{:.0}", g.gold_per_min()), "Gold/Min", g.gold_per_min(), gold_avg, 98.0 * k));
                     if let Some(lp) = lp {
                         let c = if lp > 0 { GOOD } else if lp < 0 { LOSS } else { SUB };
                         stat_col(ui, &format!("{lp:+} LP"), "Solo/Duo", c, 72.0);
@@ -184,16 +180,6 @@ impl App {
                     ui.label(rt(txt).size(12.0).color(c));
                 }
             });
-            // Farbschein von links in der Farbe des Ergebnisses
-            let r = resp.response.rect;
-            let mut m = egui::Mesh::default();
-            let (l, rc) = (alpha(col, 34), alpha(col, 0));
-            let mid = pos2(r.left() + r.width() * 0.45, r.bottom());
-            for (pos, c) in [(r.left_top(), l), (pos2(mid.x, r.top()), rc), (mid, rc), (r.left_bottom(), l)] {
-                m.vertices.push(egui::epaint::Vertex { pos, uv: egui::epaint::WHITE_UV, color: c });
-            }
-            m.indices.extend_from_slice(&[0, 1, 2, 0, 2, 3]);
-            ui.painter().set(bg, egui::Shape::mesh(m));
         });
         ui.add_space(10.0);
         true
@@ -222,7 +208,7 @@ impl App {
         self.psection(ui, format!("form-{id}"), order, "Form", None, |me, ui| {
             let d = form - total_wr;
             ui.horizontal(|ui| {
-                ui.label(rt(format!("{} {}: {form:.0}%", tr("Letzte"), last.len())).size(13.0).strong().color(wr_color(form)));
+                ui.label(rt(format!("{} {}: {form:.0}%", tr("Letzte"), last.len())).size(13.0).bold().color(wr_color(form)));
                 let (arrow, c) = if d >= 0.0 { ("▲", GOOD) } else { ("▼", LOSS) };
                 ui.label(rt(format!("{arrow} {:+.0} {}", d, tr("Pkt. vs. Schnitt"))).size(12.0).color(c));
             });
@@ -231,7 +217,7 @@ impl App {
             let t = me.appear(ui, ("formcurve", id.clone()), 0.2, 1.0);
             form_chart(ui, &curve, 92.0, t);
             ui.add_space(8.0);
-            ui.label(rt(format!("{} {}", tr("LETZTE"), LAST_RESULTS.min(n))).size(11.0).strong().color(MUTED));
+            ui.label(rt(format!("{} {}", tr("Letzte"), LAST_RESULTS.min(n))).size(12.5).bold().color(MUTED));
             ui.add_space(2.0);
             let recent: Vec<GameRow> = games[n.saturating_sub(LAST_RESULTS)..].to_vec();
             let t2 = me.appear(ui, ("formgrid", id.clone()), 0.3, 0.6);
@@ -271,10 +257,10 @@ fn form_chart(ui: &mut Ui, pts: &[f32], h: f32, t: f32) {
     let mut mesh = egui::Mesh::default();
     for w in line.windows(2) {
         let base = mesh.vertices.len() as u32;
-        mesh.colored_vertex(w[0], alpha(col, 60));
-        mesh.colored_vertex(w[1], alpha(col, 60));
-        mesh.colored_vertex(pos2(w[1].x, plot.bottom()), alpha(col, 0));
-        mesh.colored_vertex(pos2(w[0].x, plot.bottom()), alpha(col, 0));
+        mesh.colored_vertex(w[0], alpha(col, 22));
+        mesh.colored_vertex(w[1], alpha(col, 22));
+        mesh.colored_vertex(pos2(w[1].x, plot.bottom()), alpha(col, 22));
+        mesh.colored_vertex(pos2(w[0].x, plot.bottom()), alpha(col, 22));
         mesh.add_triangle(base, base + 1, base + 2);
         mesh.add_triangle(base, base + 2, base + 3);
     }
@@ -306,10 +292,9 @@ fn results_grid(ui: &mut Ui, games: &[GameRow], t: f32) {
         }
         let (r, c) = (i / per_row, i % per_row);
         let cell = Rect::from_min_size(pos2(rect.left() + c as f32 * (size + gap), rect.top() + r as f32 * (size + gap)), vec2(size, size));
-        let cell = Rect::from_center_size(cell.center(), cell.size() * (0.6 + 0.4 * k));
-        let col = if g.win { WIN } else { LOSS };
-        ui.painter().rect_filled(cell, CornerRadius::same(5), alpha(col, (200.0 * k) as u8));
-        ui.painter().text(cell.center(), Align2::CENTER_CENTER, if g.win { &win_l } else { &loss_l }, FontId::proportional(size * 0.42), Color32::WHITE.gamma_multiply(k));
+                let col = if g.win { WIN } else { LOSS };
+        ui.painter().rect_filled(cell, CornerRadius::same(3), col.gamma_multiply(k));
+        ui.painter().text(cell.center(), Align2::CENTER_CENTER, if g.win { &win_l } else { &loss_l }, bold(size * 0.5), INK.gamma_multiply(k));
         let resp = ui.interact(cell, ui.id().with(("res", g.game_id)), Sense::hover());
         resp.on_hover_text(tr(format!(
             "{} · {} · {}/{}/{} · {}",

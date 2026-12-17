@@ -158,15 +158,44 @@ fn share_setup(folder: &Path) -> Result<String, String> {
     Ok(t(&format!("LUMA {VERSION} für andere in den Update-Ordner gelegt"), &format!("LUMA {VERSION} placed in the update folder for others")))
 }
 
-const BG: Color32 = Color32::from_rgb(0x0c, 0x0e, 0x13);
-const CARD: Color32 = Color32::from_rgb(0x17, 0x1b, 0x25);
-const CARD2: Color32 = Color32::from_rgb(0x20, 0x26, 0x34);
-const TEXT: Color32 = Color32::from_rgb(0xe6, 0xec, 0xf5);
-const SUB: Color32 = Color32::from_rgb(0xbb, 0xc9, 0xe0);
-const MUTED: Color32 = Color32::from_rgb(0x79, 0x86, 0xa3);
-const ACCENT: Color32 = Color32::from_rgb(0x8c, 0x5c, 0xff);
-const GOOD: Color32 = Color32::from_rgb(0x34, 0xc7, 0x59);
-const LOSS: Color32 = Color32::from_rgb(0xff, 0x4f, 0x63);
+// Gleiche Farben, Schrift und Ecken wie LUMA selbst (siehe ../DESIGN.md)
+const BG: Color32 = Color32::from_rgb(0x14, 0x12, 0x10);
+const FIELD: Color32 = Color32::from_rgb(0x0e, 0x0d, 0x0b);
+const CARD: Color32 = Color32::from_rgb(0x1d, 0x1b, 0x18);
+const CARD2: Color32 = Color32::from_rgb(0x2a, 0x27, 0x23);
+const HOVER: Color32 = Color32::from_rgb(0x36, 0x32, 0x2d);
+const BORDER: Color32 = Color32::from_rgb(0x46, 0x40, 0x39);
+const HAIRLINE: Color32 = Color32::from_rgb(0x32, 0x2e, 0x29);
+const TEXT: Color32 = Color32::from_rgb(0xf4, 0xef, 0xe6);
+const SUB: Color32 = Color32::from_rgb(0xcd, 0xc6, 0xba);
+const MUTED: Color32 = Color32::from_rgb(0x98, 0x90, 0x84);
+const ACCENT: Color32 = Color32::from_rgb(0xff, 0x6b, 0x1a);
+const INK: Color32 = Color32::from_rgb(0x17, 0x13, 0x0f);
+const LOSS: Color32 = Color32::from_rgb(0xe3, 0x54, 0x4f);
+
+/// Barlow (SIL OFL 1.1) wie in LUMA; fehlende Zeichen kommen aus der eingebauten Schrift.
+fn fonts() -> egui::FontDefinitions {
+    let mut f = egui::FontDefinitions::default();
+    let fallback = f.families.get(&egui::FontFamily::Proportional).cloned().unwrap_or_default();
+    for (name, data) in [
+        ("barlow", include_bytes!("../../assets/fonts/Barlow-Regular.ttf").as_slice()),
+        ("barlow-semi", include_bytes!("../../assets/fonts/Barlow-SemiBold.ttf").as_slice()),
+        ("barlow-cond", include_bytes!("../../assets/fonts/BarlowCondensed-SemiBold.ttf").as_slice()),
+    ] {
+        f.font_data.insert(name.into(), Arc::new(egui::FontData::from_static(data)));
+        let family = if name == "barlow" { egui::FontFamily::Proportional } else { egui::FontFamily::Name(name.into()) };
+        f.families.insert(family, std::iter::once(name.to_string()).chain(fallback.iter().cloned()).collect());
+    }
+    f
+}
+
+fn semi() -> egui::FontFamily {
+    egui::FontFamily::Name("barlow-semi".into())
+}
+
+fn cond() -> egui::FontFamily {
+    egui::FontFamily::Name("barlow-cond".into())
+}
 
 #[derive(Clone)]
 struct Options {
@@ -473,19 +502,34 @@ struct Setup {
 
 impl Setup {
     fn new(ctx: &egui::Context, shot: Option<PathBuf>) -> Self {
+        ctx.set_fonts(fonts());
         let mut v = egui::Visuals::dark();
         v.panel_fill = BG;
         v.window_fill = BG;
-        v.extreme_bg_color = CARD2;
-        v.selection.bg_fill = ACCENT;
+        v.extreme_bg_color = FIELD;
+        v.selection.bg_fill = Color32::from_rgb(0x6b, 0x35, 0x15);
+        v.selection.stroke = Stroke::new(1.0, ACCENT);
         v.widgets.inactive.bg_fill = CARD2;
         v.widgets.inactive.weak_bg_fill = CARD2;
-        v.widgets.hovered.weak_bg_fill = Color32::from_rgb(0x2a, 0x31, 0x42);
-        v.widgets.inactive.corner_radius = CornerRadius::same(6);
-        v.widgets.inactive.bg_stroke = Stroke::new(1.0, Color32::from_rgb(0x34, 0x3f, 0x57));
-        v.widgets.hovered.corner_radius = CornerRadius::same(6);
-        v.widgets.active.corner_radius = CornerRadius::same(6);
+        v.widgets.inactive.bg_stroke = Stroke::new(1.0, BORDER);
+        v.widgets.hovered.bg_fill = HOVER;
+        v.widgets.hovered.weak_bg_fill = HOVER;
+        v.widgets.hovered.bg_stroke = Stroke::new(1.0, MUTED);
+        v.widgets.inactive.fg_stroke = Stroke::new(1.5, TEXT);
+        v.widgets.hovered.fg_stroke = Stroke::new(1.5, TEXT);
+        for w in [&mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active, &mut v.widgets.noninteractive] {
+            w.corner_radius = CornerRadius::same(4);
+            w.expansion = 0.0;
+        }
         ctx.set_visuals(v);
+        ctx.all_styles_mut(|s| {
+            s.spacing.item_spacing = vec2(8.0, 6.0);
+            s.spacing.button_padding = vec2(10.0, 5.0);
+            s.spacing.icon_width = 18.0;
+            for (style, size) in [(egui::TextStyle::Body, 14.5), (egui::TextStyle::Button, 14.5)] {
+                s.text_styles.insert(style, egui::FontId::proportional(size));
+            }
+        });
         let previous = installed();
         let dir = previous.as_ref().map(|p| p.1.clone()).unwrap_or_else(default_dir);
         let stage = match std::env::var("LUMA_SETUP_SHOT").as_deref() {
@@ -561,16 +605,16 @@ impl Setup {
 }
 
 fn card(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
-    Frame::NONE.fill(CARD).corner_radius(12).inner_margin(Margin::same(16)).stroke(Stroke::new(1.0, Color32::from_rgb(0x23, 0x2a, 0x3a))).show(ui, |ui| {
+    Frame::NONE.fill(CARD).corner_radius(6).inner_margin(Margin::same(16)).stroke(Stroke::new(1.0, HAIRLINE)).show(ui, |ui| {
         ui.set_width(ui.available_width());
         add(ui);
     });
 }
 
 fn big_button(ui: &mut egui::Ui, text: &str, primary: bool) -> bool {
-    let b = egui::Button::new(RichText::new(text).size(15.0).strong().color(if primary { Color32::WHITE } else { SUB }))
+    let b = egui::Button::new(RichText::new(text).size(16.0).family(semi()).color(if primary { INK } else { TEXT }))
         .fill(if primary { ACCENT } else { CARD2 })
-        .corner_radius(8)
+        .corner_radius(4)
         .min_size(vec2(150.0, 38.0));
     ui.add(b).clicked()
 }
@@ -581,17 +625,17 @@ impl eframe::App for Setup {
         let stage = self.stage.lock().unwrap().clone();
         egui::CentralPanel::default().frame(Frame::NONE.fill(BG).inner_margin(Margin::same(24))).show(root, |ui| {
             ui.horizontal(|ui| {
-                ui.add(egui::Image::new((self.logo.id(), vec2(56.0, 56.0))).corner_radius(12));
+                ui.add(egui::Image::new((self.logo.id(), vec2(56.0, 56.0))));
                 ui.add_space(8.0);
                 ui.vertical(|ui| {
                     ui.add_space(4.0);
-                    ui.label(RichText::new(format!("LUMA {VERSION}")).size(24.0).strong().color(TEXT));
+                    ui.label(RichText::new(format!("LUMA {VERSION}")).size(29.0).family(cond()).color(TEXT));
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new("League Utility & Match Assistant").size(13.0).color(MUTED));
+                        ui.label(RichText::new("League Utility & Match Assistant").size(14.0).color(MUTED));
                         if let Some((v, _)) = &self.previous {
                             if v != VERSION {
-                                Frame::NONE.fill(Color32::from_rgb(0x2a, 0x22, 0x4a)).corner_radius(6).inner_margin(Margin::symmetric(7, 2)).show(ui, |ui| {
-                                    ui.label(RichText::new(format!("Update {v} → {VERSION}")).size(11.5).strong().color(Color32::from_rgb(0xc9, 0xb5, 0xff)));
+                                Frame::NONE.stroke(Stroke::new(1.0, BORDER)).corner_radius(3).inner_margin(Margin::symmetric(7, 2)).show(ui, |ui| {
+                                    ui.label(RichText::new(format!("Update {v} → {VERSION}")).size(13.5).family(semi()).color(TEXT));
                                 });
                             }
                         }
@@ -602,9 +646,9 @@ impl eframe::App for Setup {
                     let en = EN.load(std::sync::atomic::Ordering::Relaxed);
                     for (code, is_en) in [("EN", true), ("DE", false)] {
                         let on = en == is_en;
-                        let b = egui::Button::new(RichText::new(code).size(12.0).strong().color(if on { Color32::WHITE } else { MUTED }))
-                            .fill(if on { ACCENT } else { CARD2 })
-                            .corner_radius(6)
+                        let b = egui::Button::new(RichText::new(code).size(14.0).family(semi()).color(if on { INK } else { SUB }))
+                            .fill(if on { TEXT } else { CARD2 })
+                            .corner_radius(4)
                             .min_size(vec2(34.0, 24.0));
                         if ui.add(b).clicked() {
                             EN.store(is_en, std::sync::atomic::Ordering::Relaxed);
@@ -616,11 +660,11 @@ impl eframe::App for Setup {
             match &stage {
                 Stage::Ready | Stage::Failed(_) => {
                     card(ui, |ui| {
-                        ui.label(RichText::new(t("Installieren nach", "Install to")).size(13.0).color(MUTED));
+                        ui.label(RichText::new(t("Installieren nach", "Install to")).size(14.0).color(MUTED));
                         ui.add_space(4.0);
                         ui.add(egui::TextEdit::singleline(&mut self.dir_text).desired_width(f32::INFINITY));
                         ui.add_space(4.0);
-                        ui.label(RichText::new(t("Nur für dein Windows-Konto – keine Administratorrechte nötig.", "Only for your Windows account – no administrator rights needed.")).size(12.0).color(MUTED));
+                        ui.label(RichText::new(t("Nur für dein Windows-Konto – keine Administratorrechte nötig.", "Only for your Windows account – no administrator rights needed.")).size(13.0).color(MUTED));
                         ui.add_space(10.0);
                         ui.checkbox(&mut self.start_menu, RichText::new(t("Eintrag im Startmenü", "Start menu entry")).color(TEXT));
                         ui.checkbox(&mut self.desktop, RichText::new(t("Verknüpfung auf dem Desktop", "Desktop shortcut")).color(TEXT));
@@ -629,11 +673,11 @@ impl eframe::App for Setup {
                     ui.add_space(10.0);
                     card(ui, |ui| {
                         ui.horizontal(|ui| {
-                            ui.label(RichText::new(t("Update-Ordner", "Update folder")).size(13.0).color(MUTED));
-                            ui.label(RichText::new(t("(freiwillig)", "(optional)")).size(11.5).color(MUTED));
+                            ui.label(RichText::new(t("Update-Ordner", "Update folder")).size(14.0).color(MUTED));
+                            ui.label(RichText::new(t("(freiwillig)", "(optional)")).size(12.5).color(MUTED));
                             if let Some(d) = setup_dir() {
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                    let b = egui::Button::new(RichText::new(t("Ordner dieser Setup-Datei", "This setup file's folder")).size(11.5).color(SUB)).fill(CARD2).corner_radius(6);
+                                    let b = egui::Button::new(RichText::new(t("Ordner dieser Setup-Datei", "This setup file's folder")).size(12.5).color(SUB)).fill(CARD2).corner_radius(4);
                                     if ui.add(b).clicked() {
                                         self.update_source = d.display().to_string();
                                     }
@@ -643,7 +687,7 @@ impl eframe::App for Setup {
                         ui.add_space(4.0);
                         ui.add(egui::TextEdit::singleline(&mut self.update_source).hint_text(t("leer = Updates von GitHub (Standard)", "empty = updates from GitHub (default)")).desired_width(f32::INFINITY));
                         ui.add_space(4.0);
-                        ui.label(RichText::new(t("Leer lassen: LUMA holt neue Versionen bei jedem Start von GitHub. Oder einen Ordner eintragen, den du mit Freunden teilst – dann schaut LUMA dort nach.", "Leave empty: LUMA gets new versions from GitHub every time it starts. Or enter a folder you share with friends – then LUMA looks there.")).size(12.0).color(MUTED));
+                        ui.label(RichText::new(t("Leer lassen: LUMA holt neue Versionen bei jedem Start von GitHub. Oder einen Ordner eintragen, den du mit Freunden teilst – dann schaut LUMA dort nach.", "Leave empty: LUMA gets new versions from GitHub every time it starts. Or enter a folder you share with friends – then LUMA looks there.")).size(13.0).color(MUTED));
                         let is_dir = Path::new(self.update_source.trim().trim_matches('"')).is_dir();
                         ui.add_space(6.0);
                         ui.add_enabled_ui(is_dir, |ui| {
@@ -651,7 +695,7 @@ impl eframe::App for Setup {
                         });
                         let src = self.update_source.trim();
                         if !is_dir && !src.is_empty() && !src.starts_with("http") {
-                            ui.label(RichText::new(t("Ordner nicht gefunden – bereitstellen geht nur in einen vorhandenen Ordner.", "Folder not found – providing only works into an existing folder.")).size(11.5).color(LOSS));
+                            ui.label(RichText::new(t("Ordner nicht gefunden – bereitstellen geht nur in einen vorhandenen Ordner.", "Folder not found – providing only works into an existing folder.")).size(12.5).color(LOSS));
                         }
                     });
                     ui.add_space(10.0);
@@ -661,15 +705,16 @@ impl eframe::App for Setup {
                         } else {
                             t(&format!("LUMA {v} ist installiert – wird auf {VERSION} aktualisiert."), &format!("LUMA {v} is installed – it will be updated to {VERSION}."))
                         };
-                        ui.label(RichText::new(format!("{text} {}", t("Deine Einstellungen bleiben.", "Your settings stay."))).size(12.5).color(SUB));
+                        ui.label(RichText::new(format!("{text} {}", t("Deine Einstellungen bleiben.", "Your settings stay."))).size(13.5).color(SUB));
                     } else {
-                        ui.label(RichText::new(t("Entfernen später unter Windows-Einstellungen → Apps → LUMA.", "Remove it later under Windows Settings → Apps → LUMA.")).size(12.5).color(MUTED));
+                        ui.label(RichText::new(t("Entfernen später unter Windows-Einstellungen → Apps → LUMA.", "Remove it later under Windows Settings → Apps → LUMA.")).size(13.5).color(MUTED));
                     }
                     if let Stage::Failed(e) = &stage {
                         ui.add_space(6.0);
-                        ui.label(RichText::new(format!("✗ {e}")).size(13.0).color(LOSS));
+                        ui.label(RichText::new(format!("✗ {e}")).size(14.0).color(LOSS));
                     }
                     ui.with_layout(Layout::bottom_up(Align::Max), |ui| {
+                        ui.spacing_mut().interact_size.y = 38.0;
                         ui.horizontal(|ui| {
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                 let updating = self.previous.as_ref().is_some_and(|(v, _)| v != VERSION);
@@ -700,18 +745,18 @@ impl eframe::App for Setup {
                 }
                 Stage::Done(exe, done) => {
                     card(ui, |ui| {
-                        ui.label(RichText::new(t("✓ LUMA ist installiert", "✓ LUMA is installed")).size(19.0).strong().color(GOOD));
+                        ui.label(RichText::new(t("LUMA ist installiert", "LUMA is installed")).size(23.0).family(cond()).color(TEXT));
                         ui.add_space(8.0);
                         for d in done {
                             let failed = d.contains("fehlgeschlagen") || d.contains("failed");
-                            ui.label(RichText::new(format!("{} {d}", if failed { "✗" } else { "•" })).size(13.0).color(if failed { LOSS } else { SUB }));
+                            ui.label(RichText::new(format!("{} {d}", if failed { "✗" } else { "•" })).size(14.0).color(if failed { LOSS } else { SUB }));
                         }
                         ui.add_space(8.0);
-                        ui.label(RichText::new(t("Starte League – LUMA verbindet sich von selbst.", "Start League – LUMA connects by itself.")).size(12.5).color(MUTED));
+                        ui.label(RichText::new(t("Starte League – LUMA verbindet sich von selbst.", "Start League – LUMA connects by itself.")).size(13.5).color(MUTED));
                     });
                     ui.add_space(10.0);
                     card(ui, |ui| {
-                        ui.label(RichText::new(t("So kommen neue Versionen", "How new versions arrive")).size(14.0).strong().color(TEXT));
+                        ui.label(RichText::new(t("So kommen neue Versionen", "How new versions arrive")).size(15.0).family(semi()).color(TEXT));
                         ui.add_space(4.0);
                         let src = self.update_source.trim();
                         let steps = if src.is_empty() {
@@ -719,10 +764,11 @@ impl eframe::App for Setup {
                         } else {
                             t("• Liegt eine neuere LUMA-Setup.exe oder LUMA.exe im Update-Ordner, zeigt LUMA oben „Update verfügbar“.\n• „Jetzt aktualisieren“, dann „Neu starten“ – fertig.\n• Für Freunde: in LUMA unter Einstellungen → Updates „Diese Version für andere bereitstellen“.", "• When a newer LUMA-Setup.exe or LUMA.exe is in the update folder, LUMA shows \"Update available\" at the top.\n• \"Update now\", then \"Restart\" – done.\n• For friends: in LUMA under Settings → Updates, \"Provide this version for others\".")
                         };
-                        ui.label(RichText::new(steps).size(12.5).color(SUB));
+                        ui.label(RichText::new(steps).size(13.5).color(SUB));
                     });
                     let exe = exe.clone();
                     ui.with_layout(Layout::bottom_up(Align::Max), |ui| {
+                        ui.spacing_mut().interact_size.y = 38.0;
                         ui.horizontal(|ui| {
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                 if big_button(ui, &t("Fertig", "Done"), true) {

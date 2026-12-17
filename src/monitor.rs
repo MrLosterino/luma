@@ -1531,11 +1531,11 @@ pub fn phase_label(phase: &str) -> String {
 /// Farben der Phasen (aus LUMA monitor.py).
 pub fn phase_color(phase: &str) -> [u8; 3] {
     match phase {
-        "Matchmaking" => [0x58, 0x56, 0xd6],
-        "ReadyCheck" => [0xff, 0x95, 0x00],
-        "ChampSelect" => [0x00, 0x7a, 0xff],
-        "GameStart" | "InProgress" => [0x34, 0xc7, 0x59],
-        "Reconnect" => [0xff, 0x3b, 0x30],
-        _ => [0x8e, 0x8e, 0x93],
+        "Matchmaking" => [0xff, 0x9a, 0x5e],
+        "ReadyCheck" => [0xff, 0x6b, 0x1a],
+        "ChampSelect" => [0x6f, 0xa8, 0xdc],
+        "GameStart" | "InProgress" => [0x86, 0xbd, 0x72],
+        "Reconnect" => [0xe3, 0x54, 0x4f],
+        _ => [0x98, 0x90, 0x84],
     }
 }

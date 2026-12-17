@@ -435,7 +435,7 @@
     {
       "name": "accent colour",
       "group": "look",
-      "value": "#6e6af0",
+      "value": "#ff6b1a",
       "estimated": true
     },
     {
@@ -927,9 +927,9 @@
     {
       "name": "font scale",
       "group": "look",
-      "value": 1.12,
+      "value": 1.14,
       "unit": "x",
-      "source": "estimated; ui.rs FONT_SCALE (person: text a bit larger, layout unchanged)",
+      "source": "estimated; theme.rs FONT_SCALE (person: text larger)",
       "estimated": true
     },
     {
@@ -1122,38 +1122,32 @@
     {
       "name": "notification slide-in seconds",
       "group": "animations",
-      "value": 0.28,
-      "source": "estimated (ui.rs draw_toasts)"
+      "value": 0.2,
+      "source": "estimated (toasts.rs)"
     },
     {
       "name": "notification lifetime seconds",
       "group": "animations",
       "value": 4.2,
-      "source": "estimated (ui.rs TOAST_LIFE)"
+      "source": "estimated (toasts.rs TOAST_LIFE)"
     },
     {
       "name": "notification fade-out seconds",
       "group": "animations",
-      "value": 0.45,
-      "source": "estimated (ui.rs draw_toasts)"
+      "value": 0.3,
+      "source": "estimated (toasts.rs)"
     },
     {
       "name": "notifications at once",
       "group": "animations",
-      "value": 3,
-      "source": "estimated (ui.rs TOAST_MAX)"
+      "value": 4,
+      "source": "estimated (toasts.rs TOAST_MAX)"
     },
     {
       "name": "notification sources",
       "group": "animations",
       "value": "log lines starting with ✓ or ✗, and 'Spiel automatisch angenommen.'",
       "source": "ui.rs draw_toasts; monitor.rs push_log"
-    },
-    {
-      "name": "banner splash slide-in pixels",
-      "group": "animations",
-      "value": 36,
-      "source": "estimated (overview.rs champion_banner)"
     },
     {
       "name": "loading placeholder",
@@ -1460,37 +1454,9 @@
       "source": "stats.rs REMAKE_SECONDS (existing)"
     },
     {
-      "name": "glass card corner radius",
-      "group": "look",
-      "value": 16,
-      "unit": "px",
-      "estimated": true
-    },
-    {
-      "name": "glass card cover",
-      "group": "look",
-      "value": 69,
-      "unit": "%",
-      "estimated": true
-    },
-    {
-      "name": "glass hairline white",
-      "group": "look",
-      "value": 7,
-      "unit": "%",
-      "estimated": true
-    },
-    {
-      "name": "glass light edge white",
-      "group": "look",
-      "value": 15,
-      "unit": "%",
-      "estimated": true
-    },
-    {
       "name": "background colour",
       "group": "look",
-      "value": "#0b0b0f",
+      "value": "#141210",
       "estimated": true
     },
     {
@@ -1499,121 +1465,6 @@
       "value": 14,
       "unit": "px",
       "estimated": true
-    },
-    {
-      "name": "aurora drift speed",
-      "group": "look",
-      "value": 18,
-      "unit": "px/s",
-      "estimated": true
-    },
-    {
-      "name": "aurora max cover",
-      "group": "look",
-      "value": 44,
-      "unit": "of 255",
-      "estimated": true
-    },
-    {
-      "name": "aurora band tilt",
-      "group": "look",
-      "value": 10,
-      "unit": "degrees",
-      "estimated": true
-    },
-    {
-      "name": "aurora mask end",
-      "group": "look",
-      "value": 60,
-      "unit": "% of window diagonal",
-      "estimated": true
-    },
-    {
-      "name": "aurora source",
-      "group": "look",
-      "value": "21st.dev manuarora700 aurora-background (idea only, page not rendered)",
-      "source": "person's message with the template link"
-    },
-    {
-      "name": "hero light rings",
-      "group": "look",
-      "value": 5,
-      "unit": "rings",
-      "estimated": true
-    },
-    {
-      "name": "hero ring round time live",
-      "group": "look",
-      "value": 3.1,
-      "unit": "s",
-      "estimated": true
-    },
-    {
-      "name": "hero ring round time calm",
-      "group": "look",
-      "value": 8.3,
-      "unit": "s",
-      "estimated": true
-    },
-    {
-      "name": "hero rings source",
-      "group": "look",
-      "value": "21st.dev designali-in shader-animation (idea only, page not rendered)",
-      "source": "person's message with the template link"
-    },
-    {
-      "name": "bento three columns from width",
-      "group": "look",
-      "value": 720,
-      "unit": "px",
-      "estimated": true
-    },
-    {
-      "name": "bento tile height",
-      "group": "look",
-      "value": 172,
-      "unit": "px",
-      "estimated": true
-    },
-    {
-      "name": "bento tiles",
-      "group": "look",
-      "value": 5,
-      "unit": "tiles",
-      "source": "ui.rs bento (this build)"
-    },
-    {
-      "name": "bento source",
-      "group": "look",
-      "value": "21st.dev meschacirung features-8 (idea only, page not rendered)",
-      "source": "person's message with the template link"
-    },
-    {
-      "name": "glass button fill cover",
-      "group": "look",
-      "value": 64,
-      "unit": "of 255",
-      "estimated": true
-    },
-    {
-      "name": "glass button fill cover hovered",
-      "group": "look",
-      "value": 104,
-      "unit": "of 255",
-      "estimated": true
-    },
-    {
-      "name": "glass button press shrink",
-      "group": "look",
-      "value": 3,
-      "unit": "%",
-      "estimated": true
-    },
-    {
-      "name": "glass button source",
-      "group": "look",
-      "value": "21st.dev designali-in liquid-glass-button (idea only, page not rendered)",
-      "source": "person's message with the template link"
     },
     {
       "name": "search field height",
@@ -1794,6 +1645,96 @@
       "value": 500,
       "unit": "builds",
       "estimated": true
+    },
+    {
+      "name": "card corner radius",
+      "group": "look",
+      "value": 6,
+      "unit": "px",
+      "estimated": true
+    },
+    {
+      "name": "control corner radius",
+      "group": "look",
+      "value": 4,
+      "unit": "px",
+      "estimated": true
+    },
+    {
+      "name": "card colour",
+      "group": "look",
+      "value": "#1d1b18",
+      "estimated": true
+    },
+    {
+      "name": "text colour",
+      "group": "look",
+      "value": "#f4efe6",
+      "estimated": true
+    },
+    {
+      "name": "win colour",
+      "group": "look",
+      "value": "#6fa8dc",
+      "estimated": true
+    },
+    {
+      "name": "loss colour",
+      "group": "look",
+      "value": "#e3544f",
+      "estimated": true
+    },
+    {
+      "name": "rolling digit time",
+      "group": "look",
+      "value": 0.35,
+      "unit": "s",
+      "estimated": true
+    },
+    {
+      "name": "stacked notification peek",
+      "group": "look",
+      "value": 9,
+      "unit": "px",
+      "estimated": true
+    },
+    {
+      "name": "banner picture minimum left",
+      "group": "look",
+      "value": 430,
+      "unit": "px",
+      "estimated": true
+    },
+    {
+      "name": "sidebar shrinks with open statistics below",
+      "group": "look",
+      "value": 1120,
+      "unit": "px",
+      "estimated": true
+    },
+    {
+      "name": "typeface",
+      "group": "look",
+      "value": "Barlow / Barlow Condensed",
+      "source": "assets/fonts (SIL OFL 1.1)"
+    },
+    {
+      "name": "design approach",
+      "group": "look",
+      "value": "own written-down style, few features, one show piece",
+      "source": "person's PDF UI-Libraries-Guide"
+    },
+    {
+      "name": "quick search shortcut",
+      "group": "look",
+      "value": "Ctrl+K",
+      "source": "person's PDF UI-Libraries-Guide (cmdk); palette.rs"
+    },
+    {
+      "name": "reduced motion",
+      "group": "look",
+      "value": "follows Windows animation setting",
+      "source": "person's PDF UI-Libraries-Guide; theme.rs read_motion_setting"
     }
   ]
 }
