@@ -697,3 +697,13 @@ Windows-Benachrichtigungen sind ausgeschaltet – LUMA spielt dann nur den Ton. 
 eigene Spiele	your games
 {} ähnliche Champions	{} similar champions
 1 Spiel	1 game
+Tabelle	Table
+Karten	Cards
+Nach Stufe	By tier
+Alles	All
+30 Tage	30 days
+7 Tage	7 days
+CS/Min	CS/min
+Ziehen verschiebt, Strg + Mausrad vergrößert, Doppelklick setzt zurück.	Drag to move, Ctrl + mouse wheel to zoom, double-click to reset.
+Reihenfolge ändern: Champion mit der Maus ziehen. Der erste wird zuerst versucht.	Drag a champion with the mouse to change the order. The first one is tried first.
+{} % Siege in den Spielen {} bis {}	{} % wins in games {} to {}

@@ -31,6 +31,8 @@ mod pages;
 mod overview;
 #[path = "champs.rs"]
 mod champs;
+#[path = "boards.rs"]
+pub mod boards;
 #[path = "extras.rs"]
 mod extras;
 #[path = "glyphs.rs"]
@@ -92,6 +94,11 @@ pub struct DrawStats {
     pub profile_sections: usize,
     pub match_cards: usize,
     pub pool_cards: usize,
+    /// Ziehbare Einträge der Pick-&-Ban-Listen.
+    pub drag_chips: Vec<egui::Pos2>,
+    /// Diagramme aus egui_plot und Zeilen der Tier-Tabelle.
+    pub plots: usize,
+    pub table_rows: usize,
     pub lp_chart: bool,
     /// Meta-Seiten: gezeichnet, Champions der Tier-Liste, Augment-Karten, TFT-Items, News-Blöcke, Pick-&-Ban-Listen.
     pub meta_page: bool,
@@ -256,6 +263,11 @@ pub struct App {
     pub profile_tab: u8,
     /// Champion-Pool: Rolle (0 = alle, 1..=5 Top..Support).
     pool_role: usize,
+    /// Champion-Pool: Sortierung der Tabelle, Karten statt Tabelle.
+    pool_sort: boards::Sort,
+    pub pool_cards: bool,
+    /// LP-Verlauf: Zeitraum (0 = alles, 1 = 30 Tage, 2 = 7 Tage).
+    lp_range: usize,
     /// Spieler, deren ganze Spiele schon angefordert wurden.
     details_requested: HashSet<String>,
     /// Wessen Profil gerade gezeigt wird und wie viele Spiele die Liste zeigt.
@@ -322,6 +334,9 @@ impl App {
             autostart_on: autostart_present(),
             profile_tab: std::env::var("LUMA_SHOT_TAB").ok().and_then(|t| t.parse().ok()).unwrap_or(0),
             pool_role: 0,
+            pool_sort: boards::Sort { col: 1, desc: true },
+            pool_cards: false,
+            lp_range: 0,
             details_requested: HashSet::new(),
             profile_for: String::new(),
             profile_games: profile::MATCHES_STEP,
@@ -611,7 +626,7 @@ impl App {
 
     fn save_settings(&mut self) {
         // Im Prüfbild-Modus nichts dauerhaft speichern
-        if self.screenshot.is_none() {
+        if self.screenshot.is_none() && !crate::settings::TESTING.load(Ordering::Relaxed) {
             self.settings.save();
             let on = self.settings.auto_launch && !self.settings.demo;
             if on != self.auto_launch.swap(on, Ordering::SeqCst) || !on {
@@ -684,7 +699,7 @@ impl App {
                     ui.horizontal(|ui| {
                         ui.label(rt("Spieler-Statistik").size(17.0).head().color(TEXT));
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if ui.add(egui::Button::new(rt("✕").color(SUB)).frame(false)).clicked() {
+                            if ui.add(egui::Button::new(rt(glyphs::ic::X).size(15.0).color(SUB)).frame(false)).clicked() {
                                 self.selected = None;
                             }
                         });
@@ -803,6 +818,8 @@ impl App {
                 if p == Page::TierList {
                     self.meta.tier_mode = std::env::var("LUMA_SHOT_TAB").ok().and_then(|t| t.parse().ok()).unwrap_or(0);
                     self.meta.tier_role = shot_role;
+                    // LUMA_SHOT_VIEW=1: Tier-Liste als Tabelle
+                    self.meta.tier_table = std::env::var("LUMA_SHOT_VIEW").as_deref() == Ok("1");
                 }
                 if p == Page::Build && std::env::var("LUMA_SHOT_SEL").is_err() {
                     // Champion-Liste: Modus-Filter aus LUMA_SHOT_TAB, Sortierung aus LUMA_SHOT_SORT
@@ -1012,7 +1029,7 @@ impl App {
                     glyphs::draw(p, rect.center(), 16.0, glyph, col, h);
                     this.drawn.nav_icons += 1;
                 } else {
-                    collapse_icon(p, rect.center(), this.settings.nav_collapsed, col);
+                    glyphs::draw(p, rect.center(), 16.0, Icon::Sidebar, col, h);
                 }
                 if resp.clicked() {
                     match page {
@@ -1573,14 +1590,14 @@ impl App {
                 }
             }
             c.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.label(rt(if open { "▾" } else { "▸" }).size(13.0).color(MUTED));
+                ui.label(rt(if open { glyphs::ic::CARET_DOWN } else { glyphs::ic::CARET_RIGHT }).size(13.0).color(MUTED));
                 ui.label(rt(ago(g.created_ms)).size(11.0).color(MUTED));
             });
             ui.add_space(2.0);
-            if open {
+            fold(ui, egui::Id::new(("side_game", g.game_id, narrow)), open, |ui| {
                 self.scoreboard(ui, s, g.game_id, &p.puuid);
                 ui.add_space(6.0);
-            }
+            });
             });
         }
     }
@@ -2165,8 +2182,8 @@ impl App {
                 let e = entries.get(key);
                 ui.horizontal(|ui| {
                     let (sym, col) = match e {
-                        Some(e) if e.ok => ("✓", GOOD),
-                        Some(_) => ("✗", LOSS),
+                        Some(e) if e.ok => (glyphs::ic::CHECK, GOOD),
+                        Some(_) => (glyphs::ic::X, LOSS),
                         None => ("○", MUTED),
                     };
                     // feste, linksbündige Spalten
@@ -2310,18 +2327,6 @@ fn chevron(p: &egui::Painter, c: egui::Pos2, o: f32, col: Color32) {
     let rot = |x: f32, y: f32| c + vec2(x * ang.cos() - y * ang.sin(), x * ang.sin() + y * ang.cos());
     p.line_segment([rot(-2.0, -4.0), rot(2.0, 0.0)], Stroke::new(1.6, col));
     p.line_segment([rot(2.0, 0.0), rot(-2.0, 4.0)], Stroke::new(1.6, col));
-}
-
-/// Symbol zum Ein-/Ausklappen der Seitenleiste: Leiste mit Doppelpfeil.
-fn collapse_icon(p: &egui::Painter, c: egui::Pos2, collapsed: bool, col: Color32) {
-    let s = Stroke::new(1.5, col);
-    let r = Rect::from_center_size(c, vec2(16.0, 14.0));
-    p.rect_stroke(r, CornerRadius::same(3), s, egui::StrokeKind::Inside);
-    p.line_segment([pos2(r.left() + 5.0, r.top() + 1.0), pos2(r.left() + 5.0, r.bottom() - 1.0)], s);
-    let d = if collapsed { 1.0 } else { -1.0 };
-    let x = r.left() + 10.5;
-    p.line_segment([pos2(x - d * 1.5, c.y - 3.0), pos2(x + d * 1.5, c.y)], s);
-    p.line_segment([pos2(x + d * 1.5, c.y), pos2(x - d * 1.5, c.y + 3.0)], s);
 }
 
 /// Punkt mit pulsierendem Ring (verbunden / aktiv).

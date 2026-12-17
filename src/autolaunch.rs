@@ -172,6 +172,10 @@ pub fn autostart_command() -> Option<String> {
 /// Called on a normal start and whenever the setting changes.
 #[cfg(windows)]
 pub fn apply(enabled: bool) {
+    // Im Selbsttest den Autostart von Windows nie anfassen
+    if crate::settings::TESTING.load(Ordering::Relaxed) {
+        return;
+    }
     let _ = set_autostart(enabled);
     if enabled && !lock_exists(true) {
         spawn_self(&["--watch"]);

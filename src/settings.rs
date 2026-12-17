@@ -135,6 +135,9 @@ fn settings_path() -> PathBuf {
     app_dir().join("settings.json")
 }
 
+/// Im Selbsttest an: dann wird nichts gespeichert, die echten Einstellungen bleiben unberührt.
+pub static TESTING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 impl Settings {
     pub fn load() -> Self {
         let mut s: Settings = std::fs::read_to_string(settings_path())
@@ -155,6 +158,9 @@ impl Settings {
     }
 
     pub fn save(&self) {
+        if TESTING.load(std::sync::atomic::Ordering::Relaxed) {
+            return;
+        }
         if let Ok(text) = serde_json::to_string_pretty(self) {
             let path = settings_path();
             let tmp = path.with_extension("tmp");

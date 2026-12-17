@@ -104,7 +104,7 @@ fn compare_col(ui: &mut Ui, icon: super::Icon, big: &str, label: &str, value: f3
         let r = ui.label(rt(label).size(11.0).color(SUB)).rect;
         super::glyphs::draw(ui.painter(), pos2(r.left() - 8.0, r.center().y), 11.0, icon, alpha(col, 200), 0.0);
         if let Some(a) = avg.filter(|a| *a > 0.0) {
-            let arrow = if value >= a { "▲" } else { "▼" };
+            let arrow = if value >= a { glyphs::ic::TREND_UP } else { glyphs::ic::TREND_DOWN };
             ui.label(rt(format!("Ø {} {arrow}", fmt_num(a))).size(10.5).color(MUTED));
         }
     });
@@ -209,13 +209,13 @@ impl App {
             let d = form - total_wr;
             ui.horizontal(|ui| {
                 ui.label(rt(format!("{} {}: {form:.0}%", tr("Letzte"), last.len())).size(13.0).bold().color(wr_color(form)));
-                let (arrow, c) = if d >= 0.0 { ("▲", GOOD) } else { ("▼", LOSS) };
+                let (arrow, c) = if d >= 0.0 { (glyphs::ic::TREND_UP, GOOD) } else { (glyphs::ic::TREND_DOWN, LOSS) };
                 ui.label(rt(format!("{arrow} {:+.0} {}", d, tr("Pkt. vs. Schnitt"))).size(12.0).color(c));
             });
             ui.label(rt(format!("{} {FORM_WINDOW} {}", tr("Jeder Punkt = Siegquote der"), tr("Spiele davor · gestrichelt = 50 %"))).size(11.0).color(MUTED));
             ui.add_space(4.0);
             let t = me.appear(ui, ("formcurve", id.clone()), 0.2, 1.0);
-            form_chart(ui, &curve, 92.0, t);
+            boards::form_plot(ui, &id, &curve, FORM_WINDOW.min(n), 96.0, t);
             ui.add_space(8.0);
             ui.label(rt(format!("{} {}", tr("Letzte"), LAST_RESULTS.min(n))).size(12.5).bold().color(MUTED));
             ui.add_space(2.0);
@@ -223,56 +223,6 @@ impl App {
             let t2 = me.appear(ui, ("formgrid", id.clone()), 0.3, 0.6);
             results_grid(ui, &recent, t2);
         });
-    }
-}
-
-/// Linie mit Fläche, 0–100 %, gestrichelte 50-%-Linie, wächst von links mit `t`.
-fn form_chart(ui: &mut Ui, pts: &[f32], h: f32, t: f32) {
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::hover());
-    let p = ui.painter().with_clip_rect(rect.expand(4.0));
-    let plot = rect.shrink2(vec2(2.0, 6.0));
-    let y = |v: f32| plot.bottom() - v.clamp(0.0, 100.0) / 100.0 * plot.height();
-    for v in [0.0, 100.0] {
-        p.line_segment([pos2(plot.left(), y(v)), pos2(plot.right(), y(v))], Stroke::new(1.0, alpha(BORDER, 70)));
-    }
-    // gestrichelt: 50 %
-    let mut x = plot.left();
-    while x < plot.right() {
-        p.line_segment([pos2(x, y(50.0)), pos2((x + 5.0).min(plot.right()), y(50.0))], Stroke::new(1.0, alpha(MUTED, 140)));
-        x += 9.0;
-    }
-    if pts.len() < 2 {
-        return;
-    }
-    let shown = ((pts.len() as f32 - 1.0) * t).max(1.0);
-    let step = plot.width() / (pts.len() - 1) as f32;
-    let mut line: Vec<egui::Pos2> = Vec::new();
-    for (i, v) in pts.iter().enumerate() {
-        if i as f32 > shown {
-            break;
-        }
-        line.push(pos2(plot.left() + i as f32 * step, y(*v)));
-    }
-    let col = WIN;
-    let mut mesh = egui::Mesh::default();
-    for w in line.windows(2) {
-        let base = mesh.vertices.len() as u32;
-        mesh.colored_vertex(w[0], alpha(col, 22));
-        mesh.colored_vertex(w[1], alpha(col, 22));
-        mesh.colored_vertex(pos2(w[1].x, plot.bottom()), alpha(col, 22));
-        mesh.colored_vertex(pos2(w[0].x, plot.bottom()), alpha(col, 22));
-        mesh.add_triangle(base, base + 1, base + 2);
-        mesh.add_triangle(base, base + 2, base + 3);
-    }
-    p.add(egui::Shape::mesh(mesh));
-    p.add(egui::Shape::line(line.clone(), Stroke::new(2.2, col)));
-    if t >= 1.0 {
-        let end = *line.last().unwrap();
-        let v = *pts.last().unwrap();
-        p.circle_filled(end, 3.8, col);
-        let anchor = if end.y < plot.top() + 16.0 { Align2::RIGHT_TOP } else { Align2::RIGHT_BOTTOM };
-        let off = if end.y < plot.top() + 16.0 { vec2(-6.0, 4.0) } else { vec2(-6.0, -4.0) };
-        p.text(end + off, anchor, format!("{v:.0} %"), FontId::proportional(11.5), TEXT);
     }
 }
 

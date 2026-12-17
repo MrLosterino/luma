@@ -1,6 +1,6 @@
 This build contains the original game's own files, for the private use of the person who owns the game, on their own computer. It must not be shared or published.
 
-# LUMA 3.5.0 – League Utility & Match Assistant
+# LUMA 3.6.0 – League Utility & Match Assistant
 
 Your own helper for League of Legends:
 
@@ -12,6 +12,11 @@ Your own helper for League of Legends:
 - **Your profile, like Blitz and OP.GG, right in the window** ("Mein Profil"): rank with LP bar, LP history (LUMA records it from now on), champion performance, players you often play with, roles, play style, when you play, and your games grouped by day with all ten players (the client only gives the newest 20; LUMA keeps your own older games, so your profile grows with every game). Tabs: Übersicht, Champion-Pool, LP-Verlauf. Searched players get the same page.
 - **"Heute" card**: on your profile, today's results at a glance: wins and losses, win rate, average KDA, time played, Solo/Duo LP won or lost today (only when you played Solo/Duo today) and a row of today's champions with a win/loss line. After 3 losses in a row it suggests a short break.
 - **Tidy sidebar that folds away**: only the five main pages (Live, Spieler suchen, Mein Profil, Champions, Pick & Ban). The meta pages sit in a "Meta" group that folds open on click. Settings and the log are small icons at the bottom. The button next to them (or Ctrl+B) shrinks the sidebar to icons only, and LUMA remembers the choice.
+- **Champion pool and tier list as tables** (3.6.0): click a column to sort by games, win rate, KDA, CS or mastery; the cards and the view by tier are still there.
+- **Better charts** (3.6.0): the LP history shows ranks and dates, the value under the mouse, and can be narrowed to 30 or 7 days, moved and zoomed.
+- **Pick & Ban by dragging** (3.6.0): drag the champions into the order you want.
+- **Search that forgives typos** (3.6.0): "yasou" finds Yasuo, "kaisa" finds Kai'Sa – in the quick search and every champion search.
+- **One icon family and softer movement** (3.6.0): matching icons everywhere, tabs slide, match details fold open.
 - **New look without the "made by AI" feel** (3.5.0), following the person's PDF guide: one own, written-down style (`DESIGN.md`) instead of glass, light veils, rings and violet. Warm black surfaces, cream text, one orange accent only for the most important action, the Barlow typeface, small corners, solid cards. The only show piece: the status panel turns fully orange when a game is found. The installer and the symbol match.
 - **Quick search** (3.5.0): Ctrl+K opens a small search over everything – pages, champions, recent players, and actions such as switching auto-accept on or off.
 - **Rolling numbers and calm mode** (3.5.0): numbers that change roll to the new value. If animation effects are switched off in Windows, LUMA does not move either.
@@ -39,7 +44,7 @@ Your own helper for League of Legends:
 - **Windows notification with sound** (3.2.7): while LUMA is in the background (e.g. League is in front) Windows shows "Spiel gefunden!" (and the taskbar button flashes) and "Build gesetzt ✓". Einstellungen → "Windows-Meldungen" turns it off and has a "Probemeldung" button. If Windows notifications are turned off for all apps, LUMA says so there and only plays the sound.
 - **Form curve and last 20** (3.2.7, like the old LUMA's Stats page): the profile shows "Letzte 10: x %" with the difference to your overall win rate, a form curve (win rate of the 10 games before each point, dashed 50 % line) and your last 20 results as W/L squares.
 - **Update check fixed** (3.2.5): before, "Suche nach Updates …" never finished. Coming from 3.2.4 or older, install 3.2.5 once with `LUMA-Setup.exe` from GitHub; after that LUMA finds new versions by itself.
-- **Updates from GitHub**: new versions are published as releases of the private repository `MrLosterino/luma`. LUMA checks it at every start (with this PC's GitHub login) and shows "Update verfügbar" → "Jetzt aktualisieren" → "Neu starten". To publish a new version: raise the version in `Cargo.toml`, then run `github-release.cmd`.
+- **Updates from GitHub**: new versions are published as releases of the repository `MrLosterino/luma`. LUMA checks it at every start (if the repository is private, with this PC's GitHub login) and shows "Update verfügbar" → "Jetzt aktualisieren" → "Neu starten". To publish a new version: raise the version in `Cargo.toml`, then run `github-release.cmd`.
 - **Updates from inside LUMA**: Einstellungen → "Updates" (leave empty for GitHub) also takes a folder (also one shared with friends, e.g. OneDrive or Dropbox), a web address or a file as update source. A newer LUMA shows a bar with "Jetzt aktualisieren", then "Neu starten"; you can also simply drag a newer `LUMA.exe` or `LUMA-Setup.exe` into the window. "Diese Version für andere bereitstellen" puts your LUMA into the shared folder so the others can update from it. Works from 3.2.0 on (older files carry no version mark).
 - **Installer with update folder**: `LUMA-Setup.exe` can give LUMA an update folder right away (for example a OneDrive or Dropbox folder you share with friends; started from such a folder it suggests that folder itself) and can put itself there as `LUMA-Setup.exe` for the others. Installing over an older LUMA shows "Update x → y"; an open LUMA window closes and the new one opens.
 - **Self-check**: the Log page shows whether opening/closing with League, auto ban, auto pick, ranked players and roles worked in your real games (only results and counts, no names).

@@ -1735,6 +1735,41 @@
       "group": "look",
       "value": "follows Windows animation setting",
       "source": "person's PDF UI-Libraries-Guide; theme.rs read_motion_setting"
+    },
+    {
+      "name": "tab slide time",
+      "group": "look",
+      "value": "0.24 s",
+      "source": "LUMA 3.6.0; theme.rs tabs",
+      "estimated": true
+    },
+    {
+      "name": "match details fold time",
+      "group": "look",
+      "value": "0.2 s",
+      "source": "LUMA 3.6.0; theme.rs fold",
+      "estimated": true
+    },
+    {
+      "name": "pick and ban entry size",
+      "group": "look",
+      "value": "206 x 40 px",
+      "source": "LUMA 3.6.0; pages.rs champ_list_editor",
+      "estimated": true
+    },
+    {
+      "name": "LP chart ranges",
+      "group": "look",
+      "value": "all, 30 days, 7 days",
+      "source": "LUMA 3.6.0; profile.rs",
+      "estimated": true
+    },
+    {
+      "name": "champion pool default sorting",
+      "group": "look",
+      "value": "most games first",
+      "source": "LUMA 3.6.0; ui.rs pool_sort",
+      "estimated": true
     }
   ]
 }

@@ -80,8 +80,17 @@ pub fn fonts() -> egui::FontDefinitions {
     f.font_data.insert("barlow".into(), scaled(include_bytes!("../assets/fonts/Barlow-Regular.ttf"), FONT_SCALE));
     f.font_data.insert("barlow-bold".into(), scaled(include_bytes!("../assets/fonts/Barlow-SemiBold.ttf"), FONT_SCALE));
     f.font_data.insert("barlow-head".into(), scaled(include_bytes!("../assets/fonts/BarlowCondensed-SemiBold.ttf"), FONT_SCALE * 1.06));
+    // Symbole: eigene Familien (Umriss, gefüllt) und als Ersatz mitten im Text
+    f.font_data.insert("icons".into(), Arc::new(egui::FontData::from_static(egui_phosphor::Variant::Regular.font_bytes())));
+    f.font_data.insert("icons-fill".into(), Arc::new(egui::FontData::from_static(egui_phosphor::Variant::Fill.font_bytes())));
+    let mut inline = egui::FontData::from_static(egui_phosphor::Variant::Regular.font_bytes());
+    inline.tweak.scale = FONT_SCALE;
+    inline.tweak.y_offset_factor = 0.1;
+    f.font_data.insert("icons-text".into(), Arc::new(inline));
+    f.families.insert(egui::FontFamily::Name(glyphs::OUTLINE.into()), vec!["icons".into()]);
+    f.families.insert(egui::FontFamily::Name(glyphs::FILLED.into()), vec!["icons-fill".into()]);
     for (fam, first) in [(egui::FontFamily::Proportional, "barlow"), (bold(1.0).family, "barlow-bold"), (head(1.0).family, "barlow-head")] {
-        let mut list = vec![first.to_string()];
+        let mut list = vec![first.to_string(), "icons-text".to_string()];
         list.extend(fallback.iter().cloned());
         f.families.insert(fam, list);
     }
@@ -190,6 +199,62 @@ pub(crate) fn tab(ui: &mut Ui, label: &str, sel: bool) -> egui::Response {
     }
     p.galley(rect.center() - galley.size() / 2.0, galley, if sel { INK } else { lerp_color(SUB, TEXT, h) });
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// Reiter-Gruppe: die helle Fläche gleitet zum gewählten Reiter (Bibliothek egui_animation).
+/// Gibt den neu angeklickten Reiter zurück.
+pub(crate) fn tabs(ui: &mut Ui, key: &str, labels: &[String], sel: usize) -> Option<usize> {
+    let mut new = None;
+    let id = ui.make_persistent_id(("tabs", key));
+    ui.allocate_ui_with_layout(vec2(ui.available_width(), 28.0), egui::Layout::left_to_right(egui::Align::Min).with_main_wrap(true), |ui| {
+        ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+        let origin = ui.max_rect().min.to_vec2();
+        // Plätze für Flächen und wandernde Markierung, damit die Schrift immer oben liegt
+        let slots: Vec<_> = labels.iter().map(|_| ui.painter().add(egui::Shape::Noop)).collect();
+        let marker = ui.painter().add(egui::Shape::Noop);
+        for (i, label) in labels.iter().enumerate() {
+            let galley = ui.painter().layout_no_wrap(label.clone(), bold(13.0), Color32::PLACEHOLDER);
+            let (rect, resp) = ui.allocate_exact_size(vec2(galley.size().x + 22.0, 28.0), Sense::click());
+            let h = ui.ctx().animate_bool_with_time(resp.id.with("tab_h"), resp.hovered(), 0.1);
+            let on = ui.ctx().animate_bool_with_time(resp.id.with("tab_on"), i == sel, if reduced_motion() { 0.0 } else { 0.16 });
+            let p = ui.painter();
+            p.set(slots[i], egui::Shape::Vec(vec![
+                egui::Shape::rect_filled(rect, CornerRadius::same(R), lerp_color(CARD, HOVER, h)),
+                egui::Shape::rect_stroke(rect, CornerRadius::same(R), Stroke::new(1.0, HAIRLINE), egui::StrokeKind::Inside),
+            ]));
+            p.galley(rect.center() - galley.size() / 2.0, galley, lerp_color(lerp_color(SUB, TEXT, h), INK, on));
+            if i == sel {
+                let t = if reduced_motion() { 0.0 } else { 0.24 };
+                let go = |k: &str, v: f32| egui_animation::animate_eased(ui.ctx(), id.with(k), v, t, egui_animation::easing::cubic_out);
+                let min = pos2(go("x", rect.left() - origin.x), go("y", rect.top() - origin.y)) + origin;
+                p.set(marker, egui::Shape::rect_filled(Rect::from_min_size(min, vec2(go("w", rect.width()), 28.0)), CornerRadius::same(R), TEXT));
+            }
+            if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() && i != sel {
+                new = Some(i);
+            }
+        }
+    });
+    new
+}
+
+/// Inhalt weich auf- und zuklappen (egui_animation). Zu gezeichnet wird nichts.
+pub(crate) fn fold(ui: &mut Ui, id: egui::Id, open: bool, add: impl FnOnce(&mut Ui)) {
+    let time = if reduced_motion() { 0.0 } else { 0.2 };
+    let k = ui.ctx().animate_bool_with_time(id.with("fold"), open, time);
+    if open || k > 0.0 {
+        egui_animation::Collapse::vertical(id.with("collapse"), open).with_animation_time(time).ui(ui, add);
+    }
+}
+
+/// Text mit hervorgehobenen Treffern einer Suche.
+pub(crate) fn marked(p: &egui::Painter, text: &str, at: &[usize], size: f32, col: Color32, strong: bool) -> std::sync::Arc<egui::Galley> {
+    let mut job = egui::text::LayoutJob::default();
+    for (i, c) in text.chars().enumerate() {
+        let hit = at.contains(&i);
+        let font = if hit || strong { bold(size) } else { FontId::proportional(size) };
+        job.append(&c.to_string(), 0.0, egui::TextFormat { font_id: font, color: if hit { ACCENT_LIGHT } else { col }, ..Default::default() });
+    }
+    p.layout_job(job)
 }
 
 /// Eingabefeld-Hintergrund mit Lupe; `f` 0..1 = Eingabe aktiv (orange Kante).

@@ -63,7 +63,7 @@ impl App {
             Frame::NONE.fill(CARD).corner_radius(R).stroke(Stroke::new(1.0, HAIRLINE)).inner_margin(Margin::symmetric(12, 8)).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 for (ok, m) in &b.messages {
-                    ui.add(egui::Label::new(rt(format!("{} {}", if *ok { "✓" } else { "✗" }, tr(m))).size(12.0).color(if *ok { GOOD } else { LOSS })).wrap());
+                    ui.add(egui::Label::new(rt(format!("{} {}", if *ok { glyphs::ic::CHECK } else { glyphs::ic::X }, tr(m))).size(12.0).color(if *ok { GOOD } else { LOSS })).wrap());
                 }
             });
         }
@@ -310,7 +310,7 @@ impl App {
             for (i, p) in core.iter().enumerate() {
                 if i > 0 {
                     ui.allocate_ui_with_layout(vec2(arrow, icon), Layout::centered_and_justified(egui::Direction::LeftToRight), |ui| {
-                        ui.label(rt("→").size(15.0).color(MUTED));
+                        ui.label(rt(glyphs::ic::ARROW_RIGHT).size(15.0).color(MUTED));
                     });
                 }
                 ui.allocate_ui_with_layout(vec2(cell, 0.0), Layout::top_down(Align::Center), |ui| {

@@ -19,7 +19,7 @@ pub const MATCHES_STEP: usize = 15;
 // ---------------------------------------------------------------- Zeit ----
 
 /// Ortszeit: Tag seit 1970 und Stunde.
-fn local_day_hour(ms: i64, off_min: i32) -> (i64, usize) {
+pub(super) fn local_day_hour(ms: i64, off_min: i32) -> (i64, usize) {
     let secs = ms.div_euclid(1000) + off_min as i64 * 60;
     (secs.div_euclid(86_400), (secs.rem_euclid(86_400) / 3600) as usize)
 }
@@ -43,7 +43,7 @@ fn civil(day: i64) -> (i64, u32, u32) {
     (y, m, d)
 }
 
-fn date_short(day: i64) -> String {
+pub(super) fn date_short(day: i64) -> String {
     let (_, m, d) = civil(day);
     format!("{d:02}.{m:02}.")
 }
@@ -255,7 +255,7 @@ fn mates(p: &PlayerStats, s: &Shared) -> Mates {
     (v, done, wanted)
 }
 
-fn tier_full(tier: &str, division: &str) -> String {
+pub(super) fn tier_full(tier: &str, division: &str) -> String {
     if matches!(tier, "MASTER" | "GRANDMASTER" | "CHALLENGER") || division.is_empty() {
         stats::tier_de(tier)
     } else {
@@ -329,99 +329,6 @@ fn donut(p: &egui::Painter, c: egui::Pos2, r: f32, th: f32, frac: f32, t: f32) {
     arc(p, c, r, start, start + TAU * frac * t, Stroke::new(th, WIN));
     let loss_start = start + TAU * frac;
     arc(p, c, r, loss_start, loss_start + TAU * (1.0 - frac) * t, Stroke::new(th, LOSS));
-}
-
-/// LP-Verlauf als Linie mit schlichter Fläche darunter. `axes` zeichnet Rang-Linien und
-/// Datumsangaben; `t` 0..1 zeichnet die Linie von links nach rechts.
-fn lp_chart(ui: &mut Ui, pts: &[LpPoint], h: f32, axes: bool, t: f32, off: i32) {
-    let w = ui.available_width();
-    let (rect, resp) = ui.allocate_exact_size(vec2(w, h), Sense::hover());
-    if pts.len() < 2 {
-        return;
-    }
-    let p = ui.painter().with_clip_rect(rect.expand(6.0));
-    let left_pad = if axes { 96.0 } else { 0.0 };
-    let bottom_pad = if axes { 22.0 } else { 0.0 };
-    let plot = Rect::from_min_max(pos2(rect.left() + left_pad, rect.top() + 8.0), pos2(rect.right() - 8.0, rect.bottom() - bottom_pad - 4.0));
-    let scores: Vec<f32> = pts.iter().map(|x| x.score() as f32).collect();
-    let mn = scores.iter().cloned().fold(f32::MAX, f32::min);
-    let mx = scores.iter().cloned().fold(f32::MIN, f32::max);
-    let lo = ((mn - 25.0) / 100.0).floor() * 100.0;
-    let hi = (((mx + 25.0) / 100.0).ceil() * 100.0).max(lo + 100.0);
-    let n = pts.len();
-    let at = |i: f32, sc: f32| pos2(plot.left() + plot.width() * i / (n - 1) as f32, plot.bottom() - plot.height() * ((sc - lo) / (hi - lo)));
-    let last = pts.last().unwrap();
-    let col = rgb(stats::tier_color(&last.tier));
-    // Rang-Linien
-    let span = hi - lo;
-    let mut s = lo;
-    while s <= hi + 0.1 {
-        let y = at(0.0, s).y;
-        let tier_line = (s as i64) % 400 == 0;
-        p.line_segment([pos2(plot.left(), y), pos2(plot.right(), y)], Stroke::new(1.0, alpha(BORDER, if tier_line { 130 } else { 60 })));
-        if axes && (span <= 1200.0 || tier_line) {
-            let (tier, div, _) = crate::history::from_score(s as i64);
-            p.text(pos2(rect.left(), y), Align2::LEFT_CENTER, tr(&(tier_full(&tier, &div))), FontId::proportional(11.0), alpha(rgb(stats::tier_color(&tier)), 220));
-        }
-        s += 100.0;
-    }
-    // sichtbarer Teil der Linie
-    let reach = (n - 1) as f32 * t.clamp(0.0, 1.0);
-    let mut line: Vec<egui::Pos2> = Vec::new();
-    for i in 0..n {
-        if i as f32 <= reach {
-            line.push(at(i as f32, scores[i]));
-        } else {
-            let a = i - 1;
-            let f = reach - a as f32;
-            line.push(at(reach, scores[a] + (scores[i] - scores[a]) * f));
-            break;
-        }
-    }
-    if line.len() >= 2 {
-        let mut mesh = egui::Mesh::default();
-        for w2 in line.windows(2) {
-            let base = mesh.vertices.len() as u32;
-            mesh.colored_vertex(w2[0], alpha(col, 22));
-            mesh.colored_vertex(w2[1], alpha(col, 22));
-            mesh.colored_vertex(pos2(w2[1].x, plot.bottom()), alpha(col, 22));
-            mesh.colored_vertex(pos2(w2[0].x, plot.bottom()), alpha(col, 22));
-            mesh.add_triangle(base, base + 1, base + 2);
-            mesh.add_triangle(base, base + 2, base + 3);
-        }
-        p.add(egui::Shape::mesh(mesh));
-        p.add(egui::Shape::line(line.clone(), Stroke::new(2.5, col)));
-        let end = *line.last().unwrap();
-        p.circle_filled(end, 4.0, col);
-        if t >= 1.0 && super::ambient_decor(ui) {
-            let k = (ui.input(|i| i.time) % 1.8 / 1.8) as f32;
-            p.circle_stroke(end, 4.0 + k * 7.0, Stroke::new(1.5, alpha(col, ((1.0 - k) * 180.0) as u8)));
-        }
-    }
-    // Datum unten
-    if axes {
-        let labels = 6.min(n);
-        for k in 0..labels {
-            let i = if labels == 1 { 0 } else { k * (n - 1) / (labels - 1) };
-            let x = at(i as f32, scores[i]).x;
-            let (day, _) = local_day_hour(pts[i].t_ms, off);
-            let align = if k == 0 { Align2::LEFT_TOP } else if k + 1 == labels { Align2::RIGHT_TOP } else { Align2::CENTER_TOP };
-            p.text(pos2(x, plot.bottom() + 6.0), align, tr(&(date_short(day))), FontId::proportional(11.0), MUTED);
-        }
-    }
-    // Zeiger: nächster Punkt
-    if let Some(pos) = resp.hover_pos() {
-        let i = (((pos.x - plot.left()) / plot.width() * (n - 1) as f32).round().max(0.0) as usize).min(n - 1);
-        let q = at(i as f32, scores[i]);
-        p.line_segment([pos2(q.x, plot.top()), pos2(q.x, plot.bottom())], Stroke::new(1.0, alpha(TEXT, 60)));
-        p.circle_filled(q, 5.0, col);
-        p.circle_stroke(q, 7.0, Stroke::new(1.5, alpha(col, 140)));
-        let x = &pts[i];
-        let (day, hour) = local_day_hour(x.t_ms, off);
-        let delta = if i > 0 { x.score() - pts[i - 1].score() } else { 0 };
-        let d = if i == 0 { String::new() } else if delta >= 0 { format!(" (+{delta})") } else { format!(" ({delta})") };
-        resp.on_hover_text(tr(&(format!("{} · {} LP{d}\n{} {} Uhr · {}S {}N", tier_full(&x.tier, &x.division), x.lp, date_short(day), hour, x.wins, x.losses))));
-    }
 }
 
 /// Spielzeiten als Raster: 7 Wochentage × 24 Stunden.
@@ -621,8 +528,10 @@ impl App {
         }
         ui.painter().line_segment([pos2(row.left(), row.bottom() - 1.0), pos2(row.right(), row.bottom() - 1.0)], Stroke::new(1.0, alpha(BORDER, 120)));
         let sel = rects[self.profile_tab.min(2) as usize];
-        let lx = ui.ctx().animate_value_with_time(ui.scope_id().with("ptab_x"), sel.left(), 0.25);
-        let lw = ui.ctx().animate_value_with_time(ui.scope_id().with("ptab_w"), sel.width(), 0.25);
+        let time = if reduced_motion() { 0.0 } else { 0.26 };
+        let ease = egui_animation::easing::cubic_out;
+        let lx = row.left() + egui_animation::animate_eased(ui.ctx(), ui.scope_id().with("ptab_x"), sel.left() - row.left(), time, ease);
+        let lw = egui_animation::animate_eased(ui.ctx(), ui.scope_id().with("ptab_w"), sel.width(), time, ease);
         ui.painter().rect_filled(Rect::from_min_size(pos2(lx, row.bottom() - 3.0), vec2(lw, 3.0)), CornerRadius::same(2), ACCENT);
     }
 
@@ -694,7 +603,7 @@ impl App {
                     let (day0, _) = local_day_hour(pts[0].t_ms, me.tz_offset);
                     ui.label(rt(format!("{}{d} LP seit {}", if d >= 0 { "+" } else { "" }, date_short(day0))).size(12.0).color(if d >= 0 { GOOD } else { LOSS }));
                     let t = me.appear(ui, ("sparkline", id.clone()), 0.2, 1.1);
-                    lp_chart(ui, &pts, 86.0, false, t, me.tz_offset);
+                    boards::lp_plot(ui, &format!("small-{id}"), &pts, 92.0, false, t, me.tz_offset);
                 } else {
                     ui.label(rt("Noch kein Verlauf – er wächst mit jedem Spiel.").size(12.0).color(MUTED));
                 }
@@ -1123,10 +1032,10 @@ impl App {
                 ui.painter().add(egui::Shape::line(pts.to_vec(), Stroke::new(1.8, MUTED)));
             });
             ui.add_space(4.0);
-            if open {
+            fold(ui, egui::Id::new(("match_game", g.game_id)), open, |ui| {
                 self.scoreboard(ui, s, g.game_id, &p.puuid);
                 ui.add_space(6.0);
-            }
+            });
         });
         if let Some((pu, na)) = open_pl {
             self.open_player(&pu, &na, None);
@@ -1209,6 +1118,27 @@ impl App {
             ui.label(rt("Keine Spiele in dieser Auswahl.").color(MUTED));
             return;
         }
+        let view = [tr("Tabelle"), tr("Karten")];
+        if let Some(v) = tabs(ui, "poolview", &view, self.pool_cards as usize) {
+            self.pool_cards = v == 1;
+        }
+        ui.add_space(8.0);
+        if !self.pool_cards {
+            let rows = list
+                .iter()
+                .map(|(c, a)| boards::PoolRow {
+                    champion: *c,
+                    games: a.n,
+                    wins: a.w,
+                    kda: (a.k + a.a) as f32 / a.d.max(1) as f32,
+                    avg: [avg(a.k, a.n), avg(a.d, a.n), avg(a.a, a.n)],
+                    cs: (a.rift > 0).then(|| a.cs / a.rift as f32),
+                    mastery: p.mastery_of(*c),
+                })
+                .collect();
+            self.pool_table(ui, rows);
+            return;
+        }
         let pu = p.puuid.clone();
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(10.0, 10.0);
@@ -1266,7 +1196,19 @@ impl App {
             if pts.len() >= 2 {
                 me.drawn.lp_chart = true;
                 let t = me.appear(ui, ("lpbig", id.clone()), 0.15, 1.4);
-                lp_chart(ui, &pts, 300.0, true, t, off);
+                let now = pts.last().map_or(0, |x| x.t_ms);
+                let ranges = [tr("Alles"), tr("30 Tage"), tr("7 Tage")];
+                if let Some(r) = tabs(ui, "lprange", &ranges, me.lp_range.min(2)) {
+                    me.lp_range = r;
+                }
+                ui.add_space(8.0);
+                let days = [i64::MAX, 30, 7][me.lp_range.min(2)];
+                let mut part: Vec<LpPoint> = pts.iter().filter(|x| days == i64::MAX || now - x.t_ms <= days * 86_400_000).cloned().collect();
+                if part.len() < 2 {
+                    part = pts[pts.len() - 2..].to_vec();
+                }
+                boards::lp_plot(ui, &format!("big-{id}-{}", me.lp_range), &part, 320.0, true, t, off);
+                ui.label(rt("Ziehen verschiebt, Strg + Mausrad vergrößert, Doppelklick setzt zurück.").size(11.5).color(MUTED));
             } else {
                 me.rank_block(ui, &format!("lpsolo-{id}"), "Solo/Duo", solo.as_ref(), true);
                 ui.add_space(6.0);

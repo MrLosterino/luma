@@ -26,12 +26,18 @@ Corners 6 px (cards) and 4 px (everything else); spacing in steps of 4 px; card 
 5. If Windows' "animation effects" are off, nothing moves.
 
 ## UI stack
-The guide's libraries are for web pages (React). LUMA is a native program, so the useful ones were rebuilt natively; no code was taken over.
+The guide's libraries are for web pages (React). LUMA is a native program, so their ideas were rebuilt natively; no code was taken over. From 3.6.0 ready-made libraries for native Rust programs do the heavy parts.
 
 | Idea in the guide | In LUMA |
 |---|---|
 | Sonner | stacked short messages at the bottom right, spread out when pointed at (`src/toasts.rs`) |
 | cmdk | quick search with Ctrl+K: pages, champions, players, actions (`src/palette.rs`) |
 | NumberFlow | numbers roll to their new value, equal-width digits (`roll` in `src/theme.rs`) |
+| BoardUI (tables) | sortable tables for the champion pool and the tier list: `egui_extras` (`src/boards.rs`) |
+| BoardUI (charts) | LP history and form curve with axes, pointer and zoom: `egui_plot` (`src/boards.rs`) |
+| Animate UI | sliding tabs and folding match details: `egui_animation` (`tabs`, `fold` in `src/theme.rs`) |
+| Icon set | one icon family, outline and filled for the active page: Phosphor via `egui-phosphor` (`src/glyphs.rs`) |
+| Drag and drop | order of the Pick & Ban lists: `egui_dnd` (`src/pages.rs`) |
+| Forgiving search | letters in order, then typos: `nucleo-matcher` and `strsim` (`src/find.rs`) |
 | Reduced motion | follows the Windows setting (`src/theme.rs`) |
 | Left out on purpose | 3D, shaders, background effects, scroll effects |

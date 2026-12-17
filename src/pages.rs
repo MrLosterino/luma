@@ -47,6 +47,9 @@ pub struct MetaUi {
     pub tier_mode: usize,
     pub tier_role: Option<u8>,
     tier_search: String,
+    /// Tier-Liste als Tabelle statt nach Stufen, und deren Sortierung.
+    pub tier_table: bool,
+    pub tier_sort: super::boards::Sort,
     pub tier_sel: Option<i64>,
     /// Champion-Seite: gewählter Champion und Modus, Suchtext, zwischengespeicherte Zahlen.
     pub champ_sel: Option<i64>,
@@ -95,23 +98,18 @@ fn db_key(db: &builds::ItemDb) -> (usize, usize) {
 
 /// Reiter; gibt true zurück, wenn gewechselt wurde.
 fn pill_tabs(ui: &mut Ui, key: &str, labels: &[&str], sel: &mut usize) -> bool {
-    let mut changed = false;
-    ui.push_id(key, |ui| {
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
-            for (i, l) in labels.iter().enumerate() {
-                if tab(ui, &tr(*l), *sel == i).clicked() && *sel != i {
-                    *sel = i;
-                    changed = true;
-                }
-            }
-        });
-    });
-    changed
+    let names: Vec<String> = labels.iter().map(|l| tr(*l)).collect();
+    match tabs(ui, key, &names, *sel) {
+        Some(i) => {
+            *sel = i;
+            true
+        }
+        None => false,
+    }
 }
 
 /// Kleine Stufen-Plakette (S, A, …).
-fn tier_badge(p: &egui::Painter, rect: Rect, tier: usize) {
+pub(super) fn tier_badge(p: &egui::Painter, rect: Rect, tier: usize) {
     let t = tier.min(meta::TIERS.len() - 1);
     p.rect_filled(rect, CornerRadius::same(3), TIER_COLORS[t]);
     let size = if meta::TIERS[t].len() > 1 { 0.54 } else { 0.64 };
@@ -152,7 +150,14 @@ impl App {
         let group = meta::MODES[mode].0;
         ui.add_space(8.0);
         ui.horizontal_top(|ui| {
-            ui.add(egui::TextEdit::singleline(&mut self.meta.tier_search).hint_text(tr("Champion suchen …")).desired_width(220.0));
+            ui.add(egui::TextEdit::singleline(&mut self.meta.tier_search).hint_text(tr("Champion suchen …")).desired_width(if ui.available_width() < 760.0 { 150.0 } else { 220.0 }));
+            ui.add_space(8.0);
+            let view = [tr("Nach Stufe"), tr("Tabelle")];
+            ui.allocate_ui_with_layout(vec2(190.0, 28.0), Layout::left_to_right(Align::Min), |ui| {
+                if let Some(v) = tabs(ui, "tierview", &view, self.meta.tier_table as usize) {
+                    self.meta.tier_table = v == 1;
+                }
+            });
             if group == "SR" {
                 ui.add_space(8.0);
                 let roles = ["Alle Rollen", "Top", "Jungle", "Mid", "ADC", "Support"];
@@ -186,13 +191,22 @@ impl App {
             });
             return;
         }
-        let q = self.meta.tier_search.trim().to_lowercase();
+        let names: Vec<String> = list.rows.iter().map(|r| ddragon::champion_name(r.champion)).collect();
+        let finder = crate::find::Finder::new(&self.meta.tier_search, names.iter().map(|n| n.as_str()));
+        if self.meta.tier_table {
+            let rows: Vec<(usize, meta::TierRow)> = list.rows.iter().cloned().enumerate().filter(|(i, _)| finder.hit(&names[*i]).is_some()).collect();
+            self.drawn.tier_rows = rows.len();
+            if let Some(c) = self.tier_table(ui, &rows, list.samples, group == "SR" && role.is_none()) {
+                self.meta.tier_sel = if self.meta.tier_sel == Some(c) { None } else { Some(c) };
+            }
+            return;
+        }
         let mut shown = 0;
         for tier in 0..meta::TIERS.len() {
             let rows: Vec<meta::TierRow> = list
                 .rows
                 .iter()
-                .filter(|r| r.tier == tier && (q.is_empty() || ddragon::champion_name(r.champion).to_lowercase().contains(&q)))
+                .filter(|r| r.tier == tier && finder.hit(&ddragon::champion_name(r.champion)).is_some())
                 .cloned()
                 .collect();
             if rows.is_empty() {
@@ -298,7 +312,7 @@ impl App {
                         }
                     });
                     ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
-                        if btn(ui, rt("✕").size(13.0), false).on_hover_text(tr("Schließen")).clicked() {
+                        if btn(ui, rt(glyphs::ic::X).size(13.0), false).on_hover_text(tr("Schließen")).clicked() {
                             close = true;
                         }
                         if augs.is_some() && btn(ui, rt("Alle Augmente ›").size(12.5), false).clicked() {
@@ -435,9 +449,7 @@ impl App {
         let list: Vec<(i64, u32)> = if q.is_empty() {
             champs.iter().take(AUGMENT_CHAMPS_SHOWN).copied().collect()
         } else {
-            let mut v: Vec<(i64, u32)> = ddragon::with(|d| d.champions.values().filter(|c| c.name.to_lowercase().contains(&q)).map(|c| (c.key, 0)).collect());
-            v.sort_by_key(|c| ddragon::champion_name(c.0));
-            v
+            crate::find::champions(&self.meta.aug_search).into_iter().map(|c| (c.0, 0)).collect()
         };
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
@@ -932,51 +944,65 @@ impl App {
     fn champ_list_editor(&mut self, ui: &mut Ui, key: &str, list: &mut Vec<i64>, query: &mut String, color: Color32) -> bool {
         self.drawn.pickban_lists += 1;
         let mut changed = false;
-        let mut action: Option<(usize, i32)> = None; // (Index, −1 hoch / +1 runter / 0 weg)
+        let mut seen = HashSet::new();
+        list.retain(|c| seen.insert(*c));
         let wrapped = Layout::left_to_right(Align::Min).with_main_wrap(true);
-        ui.allocate_ui_with_layout(vec2(ui.available_width(), 26.0), wrapped, |ui| {
-            ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
-            if list.is_empty() {
-                ui.label(rt("Noch leer – unten einen Champion hinzufügen.").size(12.0).color(MUTED));
-            }
-            for (i, c) in list.iter().enumerate() {
-                Frame::NONE.fill(CARD2).corner_radius(R).inner_margin(Margin::symmetric(6, 4)).stroke(Stroke::new(1.0, if i == 0 { color } else { BORDER })).show(ui, |ui| {
-                    ui.spacing_mut().interact_size.y = 26.0;
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 4.0;
-                        ui.label(rt(format!("{}.", i + 1)).size(11.5).color(MUTED));
-                        self.champ_icon(ui, *c, 26.0);
-                        ui.label(rt(ddragon::champion_name(*c)).size(12.5).color(TEXT));
-                        let small = |t: &str| egui::Button::new(rt(t).size(11.0).color(SUB)).fill(CARD).min_size(vec2(20.0, 20.0));
-                        if i > 0 && ui.add(small("‹")).on_hover_text(tr("Wichtiger")).clicked() {
-                            action = Some((i, -1));
-                        }
-                        if i + 1 < list.len() && ui.add(small("›")).on_hover_text(tr("Weniger wichtig")).clicked() {
-                            action = Some((i, 1));
-                        }
-                        if ui.add(small("✕")).on_hover_text(tr("Entfernen")).clicked() {
-                            action = Some((i, 0));
-                        }
-                    });
+        if list.is_empty() {
+            ui.label(rt("Noch leer – unten einen Champion hinzufügen.").size(12.0).color(MUTED));
+        }
+        // Ziehen und Ablegen (Bibliothek egui_dnd): ganz vorne = zuerst versucht
+        let before = list.clone();
+        let mut remove = None;
+        let size = vec2(206.0, 40.0);
+        ui.allocate_ui_with_layout(vec2(ui.available_width(), size.y), wrapped, |ui| {
+            ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+            let id = ui.make_persistent_id(("cledit", key));
+            let time = if reduced_motion() { 0.0 } else { 0.18 };
+            egui_dnd::dnd(ui, id).with_animation_time(time).show_vec_sized(list.as_mut_slice(), size, |ui, c, handle, state| {
+                let champ = *c;
+                let first = state.index == 0;
+                let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+                self.drawn.drag_chips.push(rect.center());
+                ui.painter().rect_filled(rect, CornerRadius::same(R), if state.dragged { HOVER } else { CARD2 });
+                ui.painter().rect_stroke(rect, CornerRadius::same(R), Stroke::new(1.0, if state.dragged { TEXT } else if first { color } else { BORDER }), egui::StrokeKind::Inside);
+                let grab = Rect::from_min_max(rect.min, pos2(rect.right() - 34.0, rect.bottom()));
+                let mut g = ui.new_child(egui::UiBuilder::new().max_rect(grab).layout(Layout::left_to_right(Align::Center)));
+                handle.ui_sized(&mut g, grab.size(), |ui| {
+                    ui.set_min_size(grab.size());
+                    let p = ui.painter().clone();
+                    glyphs::draw_code(&p, pos2(rect.left() + 13.0, rect.center().y), 14.0, glyphs::ic::DOTS_SIX_VERTICAL, MUTED, false);
+                    p.text(pos2(rect.left() + 25.0, rect.center().y), Align2::LEFT_CENTER, (state.index + 1).to_string(), bold(12.5), if first { TEXT } else { MUTED });
+                    let mut i = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(pos2(rect.left() + 42.0, rect.center().y - 14.0), vec2(28.0, 28.0))));
+                    self.champ_icon(&mut i, champ, 28.0);
+                    let name = ddragon::champion_name(champ);
+                    let mut n = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_max(pos2(rect.left() + 79.0, rect.top()), grab.max)).layout(Layout::left_to_right(Align::Center)));
+                    n.add(egui::Label::new(rt(name).size(13.0).color(TEXT)).truncate().selectable(false));
                 });
-            }
-        });
-        if let Some((i, d)) = action {
-            match d {
-                0 => {
-                    list.remove(i);
+                let x = Rect::from_center_size(pos2(rect.right() - 19.0, rect.center().y), vec2(26.0, 26.0));
+                let resp = ui.interact(x, ui.make_persistent_id(("clex", champ)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tr("Entfernen"));
+                if resp.hovered() {
+                    ui.painter().rect_filled(x, CornerRadius::same(R), HOVER);
                 }
-                -1 => list.swap(i, i - 1),
-                _ => list.swap(i, i + 1),
-            }
+                glyphs::draw_code(ui.painter(), x.center(), 11.0, glyphs::ic::X, if resp.hovered() { TEXT } else { MUTED }, false);
+                if resp.clicked() {
+                    remove = Some(champ);
+                }
+            });
+        });
+        if let Some(c) = remove {
+            list.retain(|x| *x != c);
+        }
+        if *list != before {
             changed = true;
+        }
+        if list.len() > 1 {
+            ui.label(rt("Reihenfolge ändern: Champion mit der Maus ziehen. Der erste wird zuerst versucht.").size(11.5).color(MUTED));
         }
         ui.add_space(6.0);
         let r = ui.add(egui::TextEdit::singleline(query).hint_text(tr("Champion hinzufügen …")).desired_width(240.0).id_salt(("cle", key)));
         let q = query.trim().to_lowercase();
         if !q.is_empty() {
-            let mut hits: Vec<(i64, String)> = ddragon::with(|d| d.champions.values().filter(|c| c.name.to_lowercase().contains(&q) && !list.contains(&c.key)).map(|c| (c.key, c.name.clone())).collect());
-            hits.sort_by(|a, b| (!a.1.to_lowercase().starts_with(&q)).cmp(&!b.1.to_lowercase().starts_with(&q)).then(a.1.cmp(&b.1)));
+            let mut hits: Vec<(i64, String)> = crate::find::champions(query).into_iter().filter(|h| !list.contains(&h.0)).map(|h| (h.0, h.1)).collect();
             hits.truncate(8);
             let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
             let mut add = if enter { hits.first().map(|h| h.0) } else { None };

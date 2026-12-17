@@ -1923,7 +1923,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "luma"
-version = "3.5.0"
+version = "3.6.0"
 dependencies = [
  "eframe",
  "egui-phosphor",
@@ -1937,6 +1937,7 @@ dependencies = [
  "nucleo-matcher",
  "serde",
  "serde_json",
+ "strsim",
  "ureq",
  "windows",
 ]
@@ -3320,6 +3321,12 @@ name = "strict-num"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6637bab7722d379c8b41ba849228d680cc12d0a45ba1fa2b48f2a30577a06731"
+
+[[package]]
+name = "strsim"
+version = "0.11.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
 
 [[package]]
 name = "syn"

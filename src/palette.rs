@@ -45,6 +45,8 @@ struct Row {
     hint: String,
     icon: Option<Icon>,
     act: Act,
+    /// Stellen der getroffenen Buchstaben im Text.
+    at: Vec<usize>,
 }
 
 impl App {
@@ -71,11 +73,10 @@ impl App {
     fn palette_rows(&self, s: &Shared) -> Vec<Row> {
         let raw = self.palette.query.trim();
         let q = ddragon::normalize(raw);
-        let hit = |label: &str| q.is_empty() || ddragon::normalize(label).contains(&q);
         let mut rows = Vec::new();
         // Riot-ID eingetippt: der Spieler ist gemeint, also zuerst
         let player = (!raw.is_empty()).then(|| if raw.contains('#') { raw.to_string() } else { format!("{raw}#{}", self.default_tag()) });
-        let player_row = |id: String| Row { group: "Spieler", label: tr(format!("Spieler „{id}“ suchen")), hint: String::new(), icon: Some(Icon::Profile), act: Act::Player(id) };
+        let player_row = |id: String| Row { group: "Spieler", label: tr(format!("Spieler „{id}“ suchen")), hint: String::new(), icon: Some(Icon::Profile), act: Act::Player(id), at: Vec::new() };
         if raw.contains('#') {
             rows.extend(player.clone().map(player_row));
         }
@@ -92,34 +93,37 @@ impl App {
             (Page::Settings, Icon::Settings, "Einstellungen"),
             (Page::Log, Icon::Log, "Protokoll"),
         ];
-        for (page, icon, label) in pages {
-            let label = tr(label);
-            if hit(&label) {
-                rows.push(Row { group: "Seiten", label, hint: if page == self.page { tr("offen") } else { String::new() }, icon: Some(icon), act: Act::Go(page) });
-            }
-        }
+        let pages = pages.map(|(p, i, l)| (p, i, tr(l)));
         let on = |b: bool| tr(if b { "an" } else { "aus" });
         let mut actions = vec![
             (Act::AutoAccept, Icon::Live, tr("Spiele automatisch annehmen"), on(self.settings.auto_accept)),
-            (Act::Collapse, Icon::News, tr(if self.settings.nav_collapsed { "Seitenleiste ausklappen" } else { "Seitenleiste einklappen" }), tr("Strg B")),
-            (Act::Language, Icon::Settings, if crate::i18n::is_en() { "Auf Deutsch umstellen".into() } else { "Switch to English".into() }, String::new()),
+            (Act::Collapse, Icon::Sidebar, tr(if self.settings.nav_collapsed { "Seitenleiste ausklappen" } else { "Seitenleiste einklappen" }), tr("Strg B")),
+            (Act::Language, Icon::Language, if crate::i18n::is_en() { "Auf Deutsch umstellen".into() } else { "Switch to English".into() }, String::new()),
         ];
         if s.build.as_ref().is_some_and(|b| !b.info_only) {
             actions.insert(0, (Act::ApplyBuild, Icon::Build, tr("Runen und Items jetzt setzen"), String::new()));
         }
-        for (act, icon, label, hint) in actions {
-            if hit(&label) {
-                rows.push(Row { group: "Aktionen", label, hint, icon: Some(icon), act });
+        // eine Suche über alles: erst genaue Teile, dann Buchstabenfolgen, dann Tippfehler
+        let champs: Vec<(i64, String)> = ddragon::with(|d| d.champions.values().map(|c| (c.key, c.name.clone())).collect());
+        let recent = &self.settings.recent_searches;
+        let all = pages.iter().map(|p| p.2.as_str()).chain(actions.iter().map(|a| a.2.as_str())).chain(recent.iter().map(|r| r.as_str())).chain(champs.iter().map(|c| c.1.as_str()));
+        let finder = crate::find::Finder::new(raw, all);
+        for (page, icon, label) in pages {
+            if let Some((_, at)) = finder.hit(&label) {
+                rows.push(Row { at, group: "Seiten", label, hint: if page == self.page { tr("offen") } else { String::new() }, icon: Some(icon), act: Act::Go(page) });
             }
         }
-        for r in self.settings.recent_searches.iter().filter(|r| hit(r)).take(MAX_RECENT) {
-            rows.push(Row { group: "Zuletzt gesucht", label: r.clone(), hint: String::new(), icon: Some(Icon::Profile), act: Act::Player(r.clone()) });
+        for (act, icon, label, hint) in actions {
+            if let Some((_, at)) = finder.hit(&label) {
+                rows.push(Row { at, group: "Aktionen", label, hint, icon: Some(icon), act });
+            }
+        }
+        for (r, at) in recent.iter().filter_map(|r| finder.hit(r).map(|h| (r, h.1))).take(MAX_RECENT) {
+            rows.push(Row { at, group: "Zuletzt gesucht", label: r.clone(), hint: String::new(), icon: Some(Icon::Profile), act: Act::Player(r.clone()) });
         }
         if !q.is_empty() {
-            let mut champs: Vec<(i64, String)> = ddragon::with(|d| d.champions.values().filter(|c| ddragon::normalize(&c.name).contains(&q)).map(|c| (c.key, c.name.clone())).collect());
-            champs.sort_by_key(|c| (!ddragon::normalize(&c.1).starts_with(&q), c.1.clone()));
-            for (k, name) in champs.into_iter().take(MAX_CHAMPS) {
-                rows.push(Row { group: "Champions", label: name, hint: tr("Builds"), icon: None, act: Act::Champ(k) });
+            for (k, name, at) in finder.rank(champs).into_iter().take(MAX_CHAMPS) {
+                rows.push(Row { at, group: "Champions", label: name, hint: tr("Builds"), icon: None, act: Act::Champ(k) });
             }
             if !raw.contains('#') {
                 rows.extend(player.map(player_row));
@@ -213,7 +217,8 @@ impl App {
                             (_, Some(icon)) => glyphs::draw(ui.painter(), ic.center(), 15.0, icon, if sel { ACCENT } else { MUTED }, 0.0),
                             _ => {}
                         }
-                        ui.painter().text(pos2(rect.left() + 44.0, rect.center().y), Align2::LEFT_CENTER, &row.label, if sel { bold(14.0) } else { FontId::proportional(14.0) }, if sel { TEXT } else { SUB });
+                        let g = marked(ui.painter(), &row.label, &row.at, 14.0, if sel { TEXT } else { SUB }, sel);
+                        ui.painter().galley(pos2(rect.left() + 44.0, rect.center().y - g.size().y / 2.0), g, SUB);
                         if !row.hint.is_empty() {
                             ui.painter().text(pos2(rect.right() - 12.0, rect.center().y), Align2::RIGHT_CENTER, &row.hint, FontId::proportional(12.5), MUTED);
                         }

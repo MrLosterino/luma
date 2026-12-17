@@ -9,6 +9,7 @@ mod builds;
 mod champselect;
 mod checks;
 mod ddragon;
+mod find;
 mod gamedata;
 mod history;
 mod i18n;
@@ -269,6 +270,7 @@ fn screen_points() -> Option<(f32, f32)> {
 
 /// Selbsttest ohne Fenster: simulierter Client im Zeitraffer.
 fn self_test(out: &PathBuf) -> bool {
+    settings::TESTING.store(true, std::sync::atomic::Ordering::Relaxed);
     let mut settings = Settings::default();
     settings.demo = true;
     settings.auto_accept = true;
@@ -568,6 +570,47 @@ fn self_test(out: &PathBuf) -> bool {
         meta.push(app.drawn.clone());
     }
     let meta_ok = meta.iter().all(|d| d.meta_page) && meta[4].pickban_lists >= 2;
+    // Bibliotheken: Suche verzeiht Tippfehler und Kürzel, Tier-Tabelle, Ziehen und Ablegen
+    let first = |q: &str| find::champions(q).first().map(|c| c.1.clone()).unwrap_or_default();
+    let searches = [("yasou", "Yasuo"), ("kaisa", "Kai'Sa"), ("misfortune", "Miss Fortune"), ("lux", "Lux")].iter().filter(|(q, n)| first(q) == *n).count();
+    app.page = ui::Page::TierList;
+    app.meta.tier_table = true;
+    for _ in 0..2 {
+        ctx.run_ui(raw(), |ui| app.draw(ui)).textures_delta.clear();
+    }
+    let table_rows = app.drawn.table_rows;
+    app.meta.tier_table = false;
+    app.page = ui::Page::PickBan;
+    let bans_before = app.settings.ban_list.clone();
+    app.settings.ban_list = vec![238, 157, 555];
+    for _ in 0..2 {
+        ctx.run_ui(raw(), |ui| app.draw(ui)).textures_delta.clear();
+    }
+    let chips = app.drawn.drag_chips.clone();
+    if chips.len() >= 3 {
+        // ersten Champion mit der Maus hinter den dritten ziehen
+        let (from, to) = (chips[0], chips[2] + egui::vec2(40.0, 0.0));
+        let button = |pos: egui::Pos2, pressed: bool| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
+        let mut frame = |events: Vec<egui::Event>| {
+            let mut i = raw();
+            i.events = events;
+            ctx.run_ui(i, |ui| app.draw(ui)).textures_delta.clear();
+        };
+        frame(vec![egui::Event::PointerMoved(from)]);
+        frame(vec![button(from, true)]);
+        for k in 1..=20 {
+            frame(vec![egui::Event::PointerMoved(from + (to - from) * (k as f32 / 20.0))]);
+        }
+        frame(vec![button(to, false)]);
+        for _ in 0..30 {
+            frame(Vec::new());
+        }
+        frame(vec![egui::Event::PointerGone]);
+    }
+    let dragged = app.settings.ban_list.clone();
+    app.settings.ban_list = bans_before;
+    let libs = (searches, table_rows, chips.len(), dragged.clone());
+    let libs_ok = searches == 4 && table_rows >= 10 && dragged == [157, 555, 238];
     // Ruhig bleiben: nach einer Pause ohne Zeichnen und beim Eintreffen neuer Daten
     // darf nichts neu einblenden (früher blendete dann die ganze Seite neu ein).
     let timed = |t: f64| egui::RawInput {
@@ -845,12 +888,12 @@ fn self_test(out: &PathBuf) -> bool {
         }
         frame_ms.push(format!("{name} {:.2}", t.elapsed().as_secs_f64() * 1000.0 / 30.0));
     }
-    let hud_ok = update_card && check_rows == checks::POINTS.len() && sizes_ok && en_ok && live.overview && live.overview_first && calm_ok && nav_ok && live.status_bar && live.player_rows >= 10 && live.rows_with_stats >= 10 && detail && search_ok && profile_ok && meta_ok && decor_ok && toasts_ok && party_ok && known_rows >= 3 && idle_ok && styles_ok && style_cmd_ok && design_ok && champs_ok;
+    let hud_ok = update_card && check_rows == checks::POINTS.len() && sizes_ok && en_ok && live.overview && live.overview_first && calm_ok && nav_ok && live.status_bar && live.player_rows >= 10 && live.rows_with_stats >= 10 && detail && search_ok && profile_ok && meta_ok && decor_ok && toasts_ok && party_ok && known_rows >= 3 && idle_ok && styles_ok && style_cmd_ok && design_ok && champs_ok && libs_ok;
     let hud_detail = format!(
-        "Statusleiste {}, Spielerzeilen {}, davon mit Statistik {}, Build-Karte {}, eingebettete Detailansicht {}, Suchseite (mittig, Spieler-Karten) {:?}, nach „Neue Suche“ {}, Spielersuche gefunden {}, Anzeigetafel-Zeilen {}, anklickbare Spielernamen {}; Profil: Heute-Karte {}, Abschnitte {}, Spielkarten {}, Champion-Karten {}, LP-Diagramm {}, eigene Spiele {}, LP-Punkte {}, ganze Spiele geladen {}; Aktualisieren: Seite blieb stehen {}, Spielkarten währenddessen mind. {}, fertig {}; Meta-Seiten gezeichnet {}, Tier-Liste Champions {}, Augment-Karten {}, TFT-Items {}, News-Blöcke {}, Pick-&-Ban-Listen {}; ruhig (eingeschwungen/nach Pause/nach neuen Daten) Live {:?}, Profil {:?}, Tier {:?}; Seitenleiste (Einträge, eingeklappt) normal {:?}, auf Meta-Seite {:?}, eingeklappt {:?}; Übersicht (gezeichnet, vor den Spielern, Items, Spielerzeilen) bei 1520×940 {:?}, 1360×820 {:?}, 980×620 {:?}; Englisch: Spielerzeilen {}, Übersetzung {}; Selbstprüfung Zeilen {}; Update-Karte {}; Zier-Neuzeichnen im Hintergrund/aktiv {:?}; Kurzmeldungen sichtbar {} / nach 6 s {}; Partys: markierte Zeilen {}, Spieler {}, Gruppen {}; Letztes Spiel {}, Form {}, „Kennst du schon“-Zeilen {}; Symbole Seitenleiste {:?}, Werte-Symbole {}; Startseite (Profilkopf, Letztes Spiel, Heute, Spielkarten) {:?}; Build-Stile: {}; {}; Design (Quellen-Zeilen, Schnellsuche alle/„tier“/per Tastatur geöffnet, rollende Zahlen, „Spiel gefunden“-Feld, Einblendungen+Zier bei „Animationen aus“) {:?}; Champion-Seite: Kacheln {}, Modus-Filter {}, Sortierknöpfe {}, nach Stufe sortiert {} in {} Stufen-Abschnitten, Hinweis „Build aus anderem Modus“ {}, Stufen im Filter {}, Kluft-Rollen (Knöpfe, Champions mit Stufe je Rolle, Stufen S+/S/A/B/C/D in „Alle Rollen“) {:?}, {} mit (Modus-Reiter, Meta-Build, Off-Meta-Builds) {:?}; Bildzeit ms: {}",
+        "Statusleiste {}, Spielerzeilen {}, davon mit Statistik {}, Build-Karte {}, eingebettete Detailansicht {}, Suchseite (mittig, Spieler-Karten) {:?}, nach „Neue Suche“ {}, Spielersuche gefunden {}, Anzeigetafel-Zeilen {}, anklickbare Spielernamen {}; Profil: Heute-Karte {}, Abschnitte {}, Spielkarten {}, Champion-Karten {}, LP-Diagramm {}, eigene Spiele {}, LP-Punkte {}, ganze Spiele geladen {}; Aktualisieren: Seite blieb stehen {}, Spielkarten währenddessen mind. {}, fertig {}; Meta-Seiten gezeichnet {}, Tier-Liste Champions {}, Augment-Karten {}, TFT-Items {}, News-Blöcke {}, Pick-&-Ban-Listen {}; ruhig (eingeschwungen/nach Pause/nach neuen Daten) Live {:?}, Profil {:?}, Tier {:?}; Seitenleiste (Einträge, eingeklappt) normal {:?}, auf Meta-Seite {:?}, eingeklappt {:?}; Übersicht (gezeichnet, vor den Spielern, Items, Spielerzeilen) bei 1520×940 {:?}, 1360×820 {:?}, 980×620 {:?}; Englisch: Spielerzeilen {}, Übersetzung {}; Selbstprüfung Zeilen {}; Update-Karte {}; Zier-Neuzeichnen im Hintergrund/aktiv {:?}; Kurzmeldungen sichtbar {} / nach 6 s {}; Partys: markierte Zeilen {}, Spieler {}, Gruppen {}; Letztes Spiel {}, Form {}, „Kennst du schon“-Zeilen {}; Symbole Seitenleiste {:?}, Werte-Symbole {}; Startseite (Profilkopf, Letztes Spiel, Heute, Spielkarten) {:?}; Build-Stile: {}; {}; Design (Quellen-Zeilen, Schnellsuche alle/„tier“/per Tastatur geöffnet, rollende Zahlen, „Spiel gefunden“-Feld, Einblendungen+Zier bei „Animationen aus“) {:?}; Champion-Seite: Kacheln {}, Modus-Filter {}, Sortierknöpfe {}, nach Stufe sortiert {} in {} Stufen-Abschnitten, Hinweis „Build aus anderem Modus“ {}, Stufen im Filter {}, Kluft-Rollen (Knöpfe, Champions mit Stufe je Rolle, Stufen S+/S/A/B/C/D in „Alle Rollen“) {:?}, {} mit (Modus-Reiter, Meta-Build, Off-Meta-Builds) {:?}; Suche mit Tippfehlern (von 4) / Tier-Tabelle Zeilen / ziehbare Champions / Reihenfolge nach dem Ziehen {:?}; Bildzeit ms: {}",
         live.status_bar, live.player_rows, live.rows_with_stats, live.build_card, detail, search_home, search_back, found.is_some(), board_rows, links,
         prof[0].today_card, prof[0].profile_sections, prof[0].match_cards, prof[1].pool_cards, prof[2].lp_chart, my_games, lp_points, details, kept, if min_cards == usize::MAX { 0 } else { min_cards }, refreshed,
-        meta.iter().filter(|d| d.meta_page).count(), meta[0].tier_rows, meta[1].augment_cards, meta[2].tft_items, meta[3].news_blocks, meta[4].pickban_lists, calm[0], calm[1], calm[2], nav[0], nav[1], nav[2], sizes[0], sizes[1], sizes[2], en_rows, en_ok, check_rows, update_card, decor, toasts, toasts_after, live.party_rows, parties.len(), party_colors.len(), prof[0].last_game_card, prof[0].form_section, known_rows, nav_icons, prof[0].stat_icons, idle, styles_detail, style_cmd_detail, design, home_tiles, home_pills, home_sorts, sorted, sections, borrowed, filter_tags, roles_view, multi.map(ddragon::champion_name).unwrap_or_default(), champ_view, frame_ms.join(", ")
+        meta.iter().filter(|d| d.meta_page).count(), meta[0].tier_rows, meta[1].augment_cards, meta[2].tft_items, meta[3].news_blocks, meta[4].pickban_lists, calm[0], calm[1], calm[2], nav[0], nav[1], nav[2], sizes[0], sizes[1], sizes[2], en_rows, en_ok, check_rows, update_card, decor, toasts, toasts_after, live.party_rows, parties.len(), party_colors.len(), prof[0].last_game_card, prof[0].form_section, known_rows, nav_icons, prof[0].stat_icons, idle, styles_detail, style_cmd_detail, design, home_tiles, home_pills, home_sorts, sorted, sections, borrowed, filter_tags, roles_view, multi.map(ddragon::champion_name).unwrap_or_default(), champ_view, libs, frame_ms.join(", ")
     );
 
     let report = json!({

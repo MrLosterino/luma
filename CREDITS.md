@@ -8,6 +8,8 @@
 - Item data: your own games and, if present, your own LUMA data (`%APPDATA%\LUMA\item_builds.json`), plus your community server, read only.
 - The calculation rules (item score, thresholds, remake limit) were adopted from your own LUMA copy ("Blitz Clone – Überarbeitet 2.0").
 - Libraries: eframe/egui (MIT/Apache-2.0), ureq, native-tls, serde, serde_json, image.
+- Libraries for the surface (from 3.6.0): egui_extras, egui_plot and egui-phosphor (MIT/Apache-2.0), egui_dnd and egui_animation (MIT), nucleo-matcher (MPL-2.0, used unchanged; source: github.com/helix-editor/nucleo), strsim (MIT).
+- Icons: **Phosphor Icons**, Copyright 2023 Phosphor Icons, MIT licence (phosphoricons.com).
 - Profile page: the list of functions follows Blitz's and OP.GG's profile pages (reference pictures); layout, colours and drawings are LUMA's own.
 - Build tool: `ico` (MIT) writes the program symbol.
 - Augment names and pictures and TFT items come from **CommunityDragon** (`raw.communitydragon.org`, a community project that publishes Riot's game files) and are cached on your computer. They belong to Riot Games.

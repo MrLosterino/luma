@@ -158,12 +158,9 @@ impl App {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
             lead(ui, "Modus");
-            for (i, l) in std::iter::once("Alle Modi").chain(MODE_SHORT).enumerate() {
-                if tab(ui, &tr(l), i == lm).clicked() {
-                    new_lm = Some(i);
-                }
-                self.drawn.champ_pills += 1;
-            }
+            let names: Vec<String> = std::iter::once("Alle Modi").chain(MODE_SHORT).map(|l| tr(l)).collect();
+            self.drawn.champ_pills += names.len();
+            new_lm = tabs(ui, "champmodes", &names, lm);
         });
         if let Some(m) = new_lm {
             self.meta.champ_list_mode = m;
@@ -176,12 +173,9 @@ impl App {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
                 lead(ui, "Rolle");
-                for (i, l) in std::iter::once("Alle Rollen").chain(meta::ROLE_NAMES).enumerate() {
-                    if tab(ui, &tr(l), i == cur).clicked() {
-                        new_role = Some(i);
-                    }
-                    self.drawn.champ_roles += 1;
-                }
+                let names: Vec<String> = std::iter::once("Alle Rollen").chain(meta::ROLE_NAMES).map(|l| tr(l)).collect();
+                self.drawn.champ_roles += names.len();
+                new_role = tabs(ui, "champroles", &names, cur);
             });
             if let Some(r) = new_role {
                 self.meta.champ_role = if r == 0 { None } else { Some(r as u8 - 1) };
@@ -193,12 +187,9 @@ impl App {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
             lead(ui, "Sortieren");
-            for (i, l) in SORTS.iter().enumerate() {
-                if tab(ui, &tr(*l), i == so).clicked() {
-                    new_so = Some(i);
-                }
-                self.drawn.champ_sorts += 1;
-            }
+            let names: Vec<String> = SORTS.iter().map(|l| tr(*l)).collect();
+            self.drawn.champ_sorts += names.len();
+            new_so = tabs(ui, "champsort", &names, so);
         });
         if let Some(x) = new_so {
             self.meta.champ_sort = x;
@@ -226,9 +217,12 @@ impl App {
         }
         // Champions: gefiltert, meistgespielte (im gewählten Modus, sonst in allen) zuerst
         let q = ddragon::normalize(&self.meta.champ_search);
-        let mut champs: Vec<(i64, String, u32, u32, Option<usize>)> = ddragon::with(|d| d.champions.values().map(|c| (c.key, c.name.clone())).collect::<Vec<_>>())
+        let names: Vec<(i64, String)> = ddragon::with(|d| d.champions.values().map(|c| (c.key, c.name.clone())).collect());
+        let finder = crate::find::Finder::new(&self.meta.champ_search, names.iter().map(|n| n.1.as_str()));
+        let mut champs: Vec<(i64, String, u32, u32, Option<usize>)> = names
+            .clone()
             .into_iter()
-            .filter(|(_, n)| q.is_empty() || ddragon::normalize(n).contains(&q))
+            .filter(|(_, n)| finder.hit(n).is_some())
             .filter(|(k, _)| role.is_none_or(|r| data.roles[r as usize].contains_key(k)))
             .map(|(k, n)| {
                 if let Some(r) = role {
@@ -645,6 +639,19 @@ impl App {
                 ui.label(RichText::new(line).size(12.5).color(wr.map_or(SUB, wr_color)));
                 ui.label(rt(format!("Items: {}", plan.source)).size(11.0).color(MUTED));
                 ui.add_space(8.0);
+                // kompletter Build: Kern, Stiefel und die besten situativen Items bis 6
+                let mut full: Vec<i64> = plan.core.iter().map(|p| p.id).collect();
+                if let Some(b) = &plan.boots {
+                    full.push(b.id);
+                }
+                for p in &plan.situational {
+                    if full.len() >= 6 {
+                        break;
+                    }
+                    full.push(p.id);
+                }
+                // auf breiten Fenstern steht er rechts in derselben Reihe
+                let wide = ui.available_width() >= 900.0;
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing = vec2(18.0, 10.0);
                     // Start-Items
@@ -660,7 +667,7 @@ impl App {
                     item_group(ui, "Kern-Build", |ui| {
                         for (i, p) in plan.core.iter().enumerate() {
                             if i > 0 {
-                                ui.label(rt("›").size(16.0).color(MUTED));
+                                ui.label(rt(glyphs::ic::CARET_RIGHT).size(13.0).color(MUTED));
                             }
                             ui.vertical(|ui| {
                                 ui.spacing_mut().item_spacing.y = 1.0;
@@ -690,19 +697,16 @@ impl App {
                             }
                         });
                     }
-                });
-                // kompletter Build: Kern, Stiefel und die besten situativen Items bis 6
-                let mut full: Vec<i64> = plan.core.iter().map(|p| p.id).collect();
-                if let Some(b) = &plan.boots {
-                    full.push(b.id);
-                }
-                for p in &plan.situational {
-                    if full.len() >= 6 {
-                        break;
+                    if wide && full.len() >= 4 {
+                        item_group(ui, "Kompletter Build", |ui| {
+                            ui.spacing_mut().item_spacing.x = 4.0;
+                            for id in &full {
+                                self.item_icon(ui, *id, 34.0);
+                            }
+                        });
                     }
-                    full.push(p.id);
-                }
-                if full.len() >= 4 {
+                });
+                if full.len() >= 4 && !wide {
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 4.0;
