@@ -64,7 +64,9 @@ pub struct MetaUi {
     /// Modus-Filter schon einmal gesetzt (beim ersten Öffnen: Modus des Spiels bzw. mit den meisten Daten).
     pub champ_list_init: bool,
     pub champ_counts: Option<((usize, usize), Rc<super::champs::ChampCounts>)>,
-    pub champ_plans: Option<((i64, usize, usize, usize), Rc<Vec<builds::ItemPlan>>)>,
+    pub champ_plans: Option<((i64, usize, usize, usize, Option<u8>), Rc<Vec<builds::ItemPlan>>)>,
+    /// Rolle auf der Champion-Seite (nur Kluft); ohne Wahl die Hauptrolle.
+    pub champ_lane: Option<u8>,
     tier_cache: Option<((usize, Option<u8>, usize, usize), Rc<meta::TierList>)>,
     pub aug_champ: Option<i64>,
     aug_search: String,
@@ -93,7 +95,7 @@ impl MetaUi {
 }
 
 fn db_key(db: &builds::ItemDb) -> (usize, usize) {
-    (db.samples.len(), db.community.len() + db.luma_augments.len())
+    (db.samples.len(), db.community.len() + db.luma_augments.len() + crate::webbuilds::generation() * 1_000_000)
 }
 
 /// Reiter; gibt true zurück, wenn gewechselt wurde.
@@ -139,7 +141,7 @@ impl App {
 
     pub(super) fn page_tierlist(&mut self, ui: &mut Ui, s: &Shared) {
         self.drawn.meta_page = true;
-        page_title(ui, "Tier-Liste", "Die stärksten Champions je Modus – aus allen Spielen, die LUMA gesehen hat");
+        page_title(ui, "Tier-Liste", "Die stärksten Champions je Modus – von OP.GG und aus den Spielen, die LUMA gesehen hat");
         let labels: Vec<&str> = meta::MODES.iter().map(|m| m.1).collect();
         let mut mode = self.meta.tier_mode.min(meta::MODES.len() - 1);
         if pill_tabs(ui, "tiermode", &labels, &mut mode) {
@@ -170,7 +172,11 @@ impl App {
         let role = if group == "SR" { self.meta.tier_role } else { None };
         let list = self.tier_data(s, mode, role);
         ui.add_space(4.0);
-        ui.label(rt(format!("{} · Ø {:.1} % Siegquote · ab {} Spielen", list.source, list.mean, meta::MIN_TIER_GAMES)).size(12.0).color(MUTED));
+        let line = if list.samples > 0 { format!("{} · Ø {:.1} % Siegquote · ab {} Spielen", list.source, list.mean, meta::MIN_TIER_GAMES) } else { list.source.clone() };
+        ui.label(rt(line).size(12.0).color(MUTED));
+        if mode >= meta::MAIN_MODES {
+            ui.label(rt("Sondermodus: gibt es nur zeitweise – die Zahlen stammen vom genannten Patch.").size(11.5).color(MUTED));
+        }
         ui.label(rt(if group == "SR" && role.is_none() {
             "Stufe nach Platz: etwa 5 % S+, 12 % S, 23 % A, 25 % B, 20 % C, 15 % D – jeder Champion in seiner Hauptrolle"
         } else {
@@ -266,8 +272,14 @@ impl App {
             ui.add(egui::Label::new(rt(ddragon::champion_name(r.champion)).size(13.0).bold().color(TEXT)).truncate());
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
-                ui.label(rt(format!("{:.1} %", r.winrate())).size(11.5).color(wr_col(r.winrate())));
-                ui.label(rt(format!("· {} Sp.", r.games)).size(11.0).color(MUTED));
+                if r.games > 0 {
+                    ui.label(rt(format!("{:.1} %", r.winrate())).size(11.5).color(wr_color_n(r.winrate() as f32, r.games)));
+                    ui.label(rt(format!("· {} Sp.", short_count(r.games))).size(11.0).color(MUTED));
+                } else if r.place > 0 {
+                    ui.label(rt(format!("Platz {}", r.place)).size(11.0).color(MUTED));
+                } else {
+                    ui.label(rt("noch keine Spiele").size(11.0).color(MUTED));
+                }
                 if let Some(ro) = r.role.filter(|_| self.meta.tier_role.is_none()) {
                     ui.label(rt(format!("· {}", tr(meta::ROLE_NAMES[ro as usize % 5]))).size(11.0).color(MUTED));
                 }
@@ -281,8 +293,8 @@ impl App {
     fn tier_detail(&mut self, ui: &mut Ui, s: &Shared, group: &str, champ: i64, row: Option<meta::TierRow>) {
         // Build im gemerkten Stil des Champions (wählbar wie im Spiel; gilt dann auch dort)
         let want = self.settings.build_styles.get(&champ.to_string()).and_then(|k| builds::BuildStyle::from_key(k));
-        let plan = s.db.lock().unwrap().recommend_style(champ, group, want);
-        let augs = if group == "KIWI" { Some(self.aug_data(&s.db, champ)) } else { None };
+        let plan = s.db.lock().unwrap().recommend_role(champ, group, self.meta.tier_role, want);
+        let augs = if matches!(group, "KIWI" | "KIWIC") { Some(self.aug_data(&s.db, champ)) } else { None };
         let t = self.appear(ui, ("tierdetail", champ), 0.0, 0.3);
         let mut close = false;
         let mut to_aug = false;
@@ -299,9 +311,11 @@ impl App {
                     ui.vertical(|ui| {
                         ui.label(rt(ddragon::champion_name(champ)).size(20.0).head().color(TEXT));
                         if let Some(r) = &row {
-                            ui.label(rt(format!("Stufe {} · {:.1} % Siegquote · {} Spiele", meta::TIERS[r.tier], r.winrate(), r.games)).size(12.5).color(wr_col(r.winrate())));
+                            if r.games > 0 {
+                                ui.label(rt(format!("Stufe {} · {:.1} % Siegquote · {} Spiele", meta::TIERS[r.tier], r.winrate(), thousands(r.games as i64))).size(12.5).color(wr_col(r.winrate())));
+                            }
                         }
-                        ui.label(rt(format!("Items: {}", plan.source)).size(11.5).color(MUTED));
+                        ui.label(rt(format!("Items: {}", tr(&plan.source))).size(11.5).color(MUTED));
                         if let Some(st) = plan.standard.filter(|_| plan.styles.len() < 2) {
                             let others: Vec<String> = plan.styles.iter().filter(|o| o.style != st).map(|o| tr(o.style.label())).collect();
                             let mut t = tr(format!("Build-Stil: {}", tr(st.label())));
@@ -437,7 +451,7 @@ impl App {
         };
         // Vorauswahl: dein Champion im laufenden Mayhem-Spiel, sonst der meistgespielte
         if self.meta.aug_champ.is_none() {
-            let mine = s.team.iter().find(|t| t.is_me).map(|t| t.champion).filter(|c| *c > 0 && builds::mode_group(s.queue_id, &s.game_mode) == "KIWI");
+            let mine = s.team.iter().find(|t| t.is_me).map(|t| t.champion).filter(|c| *c > 0 && builds::mode_group(s.queue_id, &s.game_mode).starts_with("KIWI"));
             self.meta.aug_champ = mine.or_else(|| champs.first().map(|c| c.0));
         }
         ui.horizontal(|ui| {

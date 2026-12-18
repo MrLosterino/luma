@@ -73,6 +73,8 @@ pub struct Settings {
     pub build_styles: std::collections::HashMap<String, String>,
     /// Farbstimmung aus dem Champion-Bild hinter der Seite.
     pub mood: bool,
+    /// Builds und Champion-Zahlen von OP.GG laden.
+    pub web_builds: bool,
 }
 
 impl Default for Settings {
@@ -110,6 +112,7 @@ impl Default for Settings {
             notify_desktop: true,
             build_styles: Default::default(),
             mood: true,
+            web_builds: true,
         }
     }
 }

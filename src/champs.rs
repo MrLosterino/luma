@@ -4,15 +4,18 @@
 //! Off-Meta-Builds (andere Stile mit genug Spielen). Aufbau nach dem Vorbild der
 //! Build-Seiten von metasrc (Statistikstreifen, Modus-Reiter, Start-Items, Kern,
 //! Stiefel, kompletter Build, situative Items) – nur Funktionen, nicht Aussehen.
-//! Alle Zahlen kommen aus LUMAs eigenen Spieldaten.
+//! Zahlen und Builds kommen von OP.GG (`webbuilds`) und aus LUMAs eigenen Spieldaten.
 
 use super::*;
 use crate::builds::{BuildStyle, ItemPlan};
 use crate::meta;
+use crate::webbuilds;
 use std::rc::Rc;
 
 /// Kurze Namen der Modi (Reihenfolge wie `meta::MODES`).
-const MODE_SHORT: [&str; 4] = ["Kluft", "ARAM", "ARAM: Mayhem", "Arena"];
+const MODE_SHORT: [&str; N] = ["Kluft", "ARAM", "ARAM: Mayhem", "Arena", "URF", "Mayhem Classic", "Nexus Blitz", "Doom-Bots"];
+const N: usize = meta::MODES.len();
+const MAIN: usize = meta::MAIN_MODES;
 /// Sortierungen der Champion-Liste.
 const SORTS: [&str; 4] = ["Stufe", "Siegquote", "Spiele", "Name"];
 /// Ab so vielen Spielen zählt eine Siegquote beim Sortieren voll (darunter kommen sie danach).
@@ -21,9 +24,9 @@ const SORT_MIN_GAMES: u32 = 3;
 /// Spiele/Siege und Stufe je Champion und Modus, dazu die Spieler-Spiele je Modus.
 #[derive(Default)]
 pub struct ChampCounts {
-    pub counts: [HashMap<i64, (u32, u32)>; 4],
-    pub tiers: [HashMap<i64, usize>; 4],
-    pub samples: [u32; 4],
+    pub counts: [HashMap<i64, (u32, u32)>; N],
+    pub tiers: [HashMap<i64, usize>; N],
+    pub samples: [u32; N],
     /// Kluft je Rolle (Top … Support): Spiele/Siege, Stufe und Spieler-Spiele mit dieser Rolle.
     pub roles: [HashMap<i64, (u32, u32)>; 5],
     pub role_tiers: [HashMap<i64, usize>; 5],
@@ -33,7 +36,7 @@ pub struct ChampCounts {
 }
 
 fn db_key(db: &crate::builds::ItemDb) -> (usize, usize) {
-    (db.samples.len(), db.community.len() + db.luma_augments.len())
+    (db.samples.len(), db.community.len() + db.luma_augments.len() + crate::webbuilds::generation() * 1_000_000)
 }
 
 impl App {
@@ -68,24 +71,24 @@ impl App {
     }
 
     /// Meta-Build (Standard-Stil) und die Off-Meta-Builds (andere Stile) für Champion und Modus.
-    fn champ_plans(&mut self, s: &Shared, champ: i64, mode: usize) -> Rc<Vec<ItemPlan>> {
+    fn champ_plans(&mut self, s: &Shared, champ: i64, mode: usize, role: Option<u8>) -> Rc<Vec<ItemPlan>> {
         let db = s.db.lock().unwrap();
         let (a, b) = db_key(&db);
-        let key = (champ, mode, a, b);
+        let key = (champ, mode, a, b, role);
         if let Some((k, v)) = &self.meta.champ_plans {
             if *k == key {
                 return v.clone();
             }
         }
         let group = meta::MODES[mode].0;
-        let first = db.recommend_style(champ, group, None);
+        let first = db.recommend_role(champ, group, role, None);
         let mut plans = Vec::new();
         let others: Vec<BuildStyle> = first.styles.iter().map(|o| o.style).filter(|st| Some(*st) != first.standard).collect();
         if !first.is_empty() {
             plans.push(first);
         }
         for st in others {
-            let p = db.recommend_style(champ, group, Some(st));
+            let p = db.recommend_role(champ, group, role, Some(st));
             if p.style == Some(st) && !p.is_empty() {
                 plans.push(p);
             }
@@ -111,12 +114,12 @@ impl App {
         if !self.meta.champ_list_init {
             self.meta.champ_list_init = true;
             let cur = meta::MODES.iter().position(|m| crate::builds::mode_group(s.queue_id, &s.game_mode) == m.0).filter(|i| data.samples[*i] > 0 && !s.game_mode.is_empty());
-            let most = (0..4).max_by_key(|i| data.samples[*i]).filter(|i| data.samples[*i] > 0);
+            let most = (0..MAIN).max_by_key(|i| data.samples[*i]).filter(|i| data.samples[*i] > 0);
             if let Some(m) = cur.or(most) {
                 self.meta.champ_list_mode = m + 1;
             }
         }
-        page_title(ui, "Champion-Builds", "Champion suchen – bester Build je Modus, Meta und Off-Meta, aus allen Spielen, die LUMA gesehen hat.");
+        page_title(ui, "Champion-Builds", "Champion suchen – bester Build je Modus, Meta und Off-Meta, von OP.GG und aus deinen eigenen Spielen.");
         let mut enter = false;
         let mine = s.team.iter().find(|t| t.is_me && t.champion > 0).map(|t| t.champion);
         let mut go_mine = false;
@@ -153,7 +156,7 @@ impl App {
             let (r, _) = ui.allocate_exact_size(vec2(84.0, 28.0), Sense::hover());
             ui.painter().text(r.left_center(), Align2::LEFT_CENTER, tr(t), FontId::proportional(13.0), MUTED);
         };
-        let lm = self.meta.champ_list_mode.min(4);
+        let lm = self.meta.champ_list_mode.min(N);
         let mut new_lm = None;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
@@ -166,7 +169,7 @@ impl App {
             self.meta.champ_list_mode = m;
         }
         // Kluft: Rollen-Filter (Top, Jungle, Mid, ADC, Support) – jede Rolle mit eigener Tier-Liste
-        let role = if self.meta.champ_list_mode.min(4) == 1 { self.meta.champ_role.filter(|r| *r < 5) } else { None };
+        let role = if self.meta.champ_list_mode.min(N) == 1 { self.meta.champ_role.filter(|r| *r < 5) } else { None };
         if lm == 1 {
             let cur = role.map_or(0, |r| r as usize + 1);
             let mut new_role = None;
@@ -196,9 +199,9 @@ impl App {
         }
         // wie viele Spieler-Spiele LUMA je Modus kennt
         ui.add_space(6.0);
-        let known: Vec<String> = (0..4).map(|i| format!("{} {}", tr(MODE_SHORT[i]), data.samples[i])).collect();
+        let known: Vec<String> = (0..MAIN).map(|i| format!("{} {}", tr(MODE_SHORT[i]), short_count(data.samples[i]))).collect();
         let role_line = (lm == 1).then(|| {
-            let per: Vec<String> = (0..5).map(|r| format!("{} {}", tr(meta::ROLE_NAMES[r]), data.role_samples[r])).collect();
+            let per: Vec<String> = (0..5).map(|r| format!("{} {}", tr(meta::ROLE_NAMES[r]), short_count(data.role_samples[r]))).collect();
             tr(format!("Kluft-Spiele mit bekannter Rolle: {}", per.join(" · ")))
         });
         let fresh = if s.counters.crawl_rounds > 0 {
@@ -209,7 +212,7 @@ impl App {
             tr("Sammelt gleich neue Spiele …")
         };
         ui.label(rt(format!("{fresh} · {} {}", tr("Spieler-Spiele je Modus:"), known.join(" · "))).size(12.0).color(MUTED))
-            .on_hover_text(tr("LUMA lädt ganze Spiele (alle Modi) aus den Verläufen der Spieler, die es sieht – du, Mit- und Gegenspieler, gesuchte Spieler. Jedes Spiel bringt die Builds von zehn Spielern."));
+            .on_hover_text(tr("Kluft, ARAM und Arena kommen von OP.GG. Für ARAM: Mayhem (und ohne Internet) zählen die Spiele, die LUMA selbst gesehen hat – von dir, Mit- und Gegenspielern und gesuchten Spielern."));
         if let Some(l) = &role_line {
             ui.label(rt(l.clone()).size(12.0).color(MUTED)).on_hover_text(tr(
                 "Stufen gehen nach Platz in der Liste (etwa 5 % S+, 12 % S, 23 % A, 25 % B, 20 % C, 15 % D). Unter „Alle Rollen“ steht jeder Champion mit der Stufe seiner Hauptrolle.",
@@ -230,8 +233,8 @@ impl App {
                     (k, n, g, w, data.role_tiers[r as usize].get(&k).copied())
                 } else if lm == 0 {
                     // alle Modi: Spiele zusammen, Stufe aus dem Modus, in dem er am meisten gespielt wird
-                    let (g, w) = data.counts.iter().filter_map(|m| m.get(&k)).fold((0, 0), |a, v| (a.0 + v.0, a.1 + v.1));
-                    let main = (0..4).max_by_key(|i| data.counts[*i].get(&k).map_or(0, |v| v.0)).filter(|i| data.counts[*i].contains_key(&k));
+                    let (g, w) = data.counts[..MAIN].iter().filter_map(|m| m.get(&k)).fold((0, 0), |a, v| (a.0 + v.0, a.1 + v.1));
+                    let main = (0..MAIN).max_by_key(|i| data.counts[*i].get(&k).map_or(0, |v| v.0)).filter(|i| data.counts[*i].contains_key(&k));
                     (k, n, g, w, main.and_then(|i| data.tiers[i].get(&k).copied()))
                 } else {
                     let (g, w) = data.counts[lm - 1].get(&k).copied().unwrap_or((0, 0));
@@ -271,7 +274,9 @@ impl App {
                 if members.is_empty() {
                     continue;
                 }
-                let rates: Vec<f32> = members.iter().filter(|c| c.2 > 0).map(|c| c.3 as f32 * 100.0 / c.2 as f32).collect();
+                // Spanne nur, wenn jede Siegquote darin auf genug Spielen beruht
+                let sure = members.iter().all(|c| c.2 >= SURE_GAMES);
+                let rates: Vec<f32> = members.iter().filter(|_| sure).map(|c| c.3 as f32 * 100.0 / c.2 as f32).collect();
                 let (lo, hi) = rates.iter().fold((f32::MAX, f32::MIN), |a, v| (a.0.min(*v), a.1.max(*v)));
                 card(ui, |ui| {
                     ui.set_width(ui.available_width());
@@ -344,7 +349,9 @@ impl App {
     /// Öffnet einen Champion; ist die Liste auf einen Modus gefiltert, startet er in diesem Modus.
     pub fn open_champ(&mut self, champ: i64) {
         self.meta.champ_sel = Some(champ);
-        let lm = self.meta.champ_list_mode.min(4);
+        // Liste nach Rolle gefiltert: auch den Build dieser Rolle zeigen
+        self.meta.champ_lane = self.meta.champ_role.filter(|_| self.meta.champ_list_mode == 1);
+        let lm = self.meta.champ_list_mode.min(N);
         self.meta.champ_mode = if lm > 0 { Some(lm - 1) } else { None };
     }
 
@@ -355,7 +362,7 @@ impl App {
         let wr = if games > 0 { wins as f32 * 100.0 / games as f32 } else { 0.0 };
         let t = self.appear_late(ui, ("champcell", champ), idx.min(40) as f64 * 0.008, 0.3);
         let (rect, resp) = ui.allocate_exact_size(vec2(70.0, 98.0), Sense::click());
-        let mut tip = if games > 0 { format!("{name}\n{wr:.1} % {} · {}", tr("Siegquote"), tr(format!("{games} Spiele"))) } else { format!("{name}\n{}", tr("noch keine Spiele")) };
+        let mut tip = if games > 0 { format!("{name}\n{wr:.1} % {} · {}", tr("Siegquote"), tr(format!("{} Spiele", thousands(games as i64)))) } else { format!("{name}\n{}", tr("noch keine Spiele")) };
         if let Some(r) = main_role {
             tip += &format!("\n{}", tr(format!("Stufe in der Hauptrolle {}", tr(meta::ROLE_NAMES[r as usize % 5]))));
         }
@@ -363,7 +370,7 @@ impl App {
         let h = ui.ctx().animate_bool_with_time(resp.id.with("h"), resp.hovered(), 0.12);
         let r = rect;
         let mut c = ui.new_child(egui::UiBuilder::new().max_rect(r).layout(Layout::top_down(Align::Center)));
-        c.multiply_opacity(if games == 0 { t * 0.5 } else { t });
+        c.multiply_opacity(if games == 0 && tier.is_none() { t * 0.5 } else { t });
         if h > 0.01 {
             c.painter().rect_filled(r, CornerRadius::same(R), alpha(CARD2, (h * 255.0) as u8));
         }
@@ -374,7 +381,7 @@ impl App {
         c.add_space(3.0);
         c.add(egui::Label::new(RichText::new(name).size(11.0).color(SUB)).truncate());
         if games > 0 {
-            c.label(RichText::new(format!("{wr:.1} %")).size(12.0).bold().color(wr_color(wr)));
+            c.label(RichText::new(format!("{wr:.1} %")).size(12.0).bold().color(wr_color_n(wr, games)));
         } else {
             c.label(RichText::new("–").size(12.0).color(MUTED));
         }
@@ -393,7 +400,7 @@ impl App {
         let h = ui.ctx().animate_bool_with_time(resp.id.with("h"), resp.hovered(), 0.12);
         let r = rect;
         let mut c = ui.new_child(egui::UiBuilder::new().max_rect(r.shrink2(vec2(6.0, 0.0))).layout(Layout::left_to_right(Align::Center)));
-        c.multiply_opacity(if games == 0 { t * 0.55 } else { t });
+        c.multiply_opacity(if games == 0 && tier.is_none() { t * 0.55 } else { t });
         c.painter().rect_filled(r, CornerRadius::same(R), lerp_color(CARD, CARD2, h));
         c.painter().rect_stroke(r, CornerRadius::same(R), Stroke::new(1.0, HAIRLINE), egui::StrokeKind::Inside);
         c.spacing_mut().item_spacing.x = 6.0;
@@ -404,7 +411,7 @@ impl App {
             ui.add(egui::Label::new(RichText::new(name).size(13.0).bold().color(TEXT)).truncate());
             if games > 0 {
                 let wr = wins as f32 * 100.0 / games as f32;
-                ui.label(rt(format!("{:.0} % · {} Sp.", wr, games)).size(11.0).color(wr_color(wr)));
+                ui.label(rt(format!("{:.0} % · {} Sp.", wr, short_count(games))).size(11.0).color(wr_color_n(wr, games)));
             } else {
                 ui.label(rt("noch keine Spiele").size(11.0).color(MUTED));
             }
@@ -423,8 +430,14 @@ impl App {
         // gewählter Modus, sonst der mit den meisten Spielen (bei Gleichstand der laufende)
         let mode = self.meta.champ_mode.unwrap_or_else(|| {
             let cur = meta::MODES.iter().position(|m| crate::builds::mode_group(s.queue_id, &s.game_mode) == m.0).unwrap_or(2);
-            (0..4).max_by_key(|&i| (data.counts[i].get(&champ).map_or(0, |v| v.0), (i == cur) as u8)).unwrap_or(cur)
+            // läuft gerade ein Sondermodus, dann dessen Build
+            if cur >= MAIN {
+                return cur;
+            }
+            (0..MAIN).max_by_key(|&i| (data.counts[i].get(&champ).map_or(0, |v| v.0), (i == cur) as u8)).unwrap_or(cur)
         });
+        // Kluft: gewählte Rolle, sonst die Hauptrolle
+        let lane = if mode == 0 { self.meta.champ_lane.or_else(|| data.main_role.get(&champ).copied()) } else { None };
         let mut back = false;
         ui.add_space(4.0);
         ui.horizontal(|ui| {
@@ -437,8 +450,9 @@ impl App {
         }
         ui.add_space(10.0);
         // Kopf: Bild, Name, Klassen und Statistikstreifen des gewählten Modus
-        let (g, w) = data.counts[mode].get(&champ).copied().unwrap_or((0, 0));
-        let tier = data.tiers[mode].get(&champ).copied();
+        let by_lane = self.meta.champ_lane.filter(|_| mode == 0).map(|r| r as usize % 5);
+        let (g, w) = by_lane.map_or(&data.counts[mode], |r| &data.roles[r]).get(&champ).copied().unwrap_or((0, 0));
+        let tier = by_lane.map_or(&data.tiers[mode], |r| &data.role_tiers[r]).get(&champ).copied();
         let t = self.appear(ui, ("champhead", champ), 0.0, 0.3);
         ui.scope(|ui| {
             ui.multiply_opacity(t);
@@ -469,12 +483,12 @@ impl App {
                     // Statistikstreifen wie bei metasrc: Stufe, Siegquote, Pickrate, Spiele
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.spacing_mut().item_spacing.x = 10.0;
-                        let pick = if data.samples[mode] > 0 { g as f32 * 1000.0 / data.samples[mode] as f32 } else { 0.0 };
+                        let pick = if data.samples[mode] > 0 { g as f32 * 100.0 * meta::players(meta::MODES[mode].0) / data.samples[mode] as f32 } else { 0.0 };
                         let wr = if g > 0 { w as f32 * 100.0 / g as f32 } else { 0.0 };
                         let stats: [(&str, String, Color32); 4] = [
-                            ("Spiele", g.to_string(), TEXT),
+                            ("Spiele", short_count(g), TEXT),
                             ("Pickrate", if g > 0 { format!("{pick:.1} %") } else { "–".into() }, TEXT),
-                            ("Siegquote", if g > 0 { format!("{wr:.1} %") } else { "–".into() }, if g > 0 { wr_color(wr) } else { MUTED }),
+                            ("Siegquote", if g > 0 { format!("{wr:.1} %") } else { "–".into() }, if g > 0 { wr_color_n(wr, g) } else { MUTED }),
                             ("Stufe", tier.map_or("–".to_string(), |x| meta::TIERS[x].to_string()), tier.map_or(MUTED, |x| super::pages::TIER_COLORS[x])),
                         ];
                         for (label, val, col) in stats {
@@ -492,9 +506,12 @@ impl App {
         let wfull = ui.available_width();
         let gap = 10.0;
         let tw = (wfull - gap * 3.0) / 4.0;
-        let (row, _) = ui.allocate_exact_size(vec2(wfull, 84.0), Sense::hover());
-        for i in 0..4 {
-            let rect = Rect::from_min_size(pos2(row.left() + i as f32 * (tw + gap), row.top()), vec2(tw, 84.0));
+        // oben die ständigen Modi, darunter flacher die Sondermodi
+        let (row, _) = ui.allocate_exact_size(vec2(wfull, 84.0 + gap + 40.0), Sense::hover());
+        for i in 0..N {
+            let small = i >= MAIN;
+            let x = row.left() + (i % MAIN) as f32 * (tw + gap);
+            let rect = if small { Rect::from_min_size(pos2(x, row.top() + 84.0 + gap), vec2(tw, 40.0)) } else { Rect::from_min_size(pos2(x, row.top()), vec2(tw, 84.0)) };
             let resp = ui.interact(rect, egui::Id::new(("champmode", i)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
             let hv = ui.ctx().animate_bool_with_time(resp.id.with("h"), resp.hovered(), 0.12);
             let sel = ui.ctx().animate_bool_with_time(resp.id.with("s"), i == mode, 0.18);
@@ -503,11 +520,29 @@ impl App {
             p.rect_filled(rect, CornerRadius::same(R_CARD), lerp_color(SURFACE, CARD2, hv.max(sel)));
             p.rect_stroke(rect, CornerRadius::same(R_CARD), Stroke::new(1.0 + 0.5 * sel, lerp_color(HAIRLINE, ACCENT, sel)), egui::StrokeKind::Inside);
             let (mg, mw) = data.counts[i].get(&champ).copied().unwrap_or((0, 0));
+            if small {
+                let mid = rect.center().y;
+                let name = p.text(pos2(rect.left() + 14.0, mid), Align2::LEFT_CENTER, tr(MODE_SHORT[i]), bold(13.0), lerp_color(SUB, TEXT, sel));
+                let mut right = rect.right() - 12.0;
+                if let Some(ti) = data.tiers[i].get(&champ) {
+                    tier_badge_at(p, Rect::from_min_size(pos2(right - 22.0, mid - 11.0), vec2(22.0, 22.0)), *ti);
+                    right -= 30.0;
+                }
+                if mg > 0 && right - name.right() > 62.0 {
+                    let wr = mw as f32 * 100.0 / mg as f32;
+                    p.text(pos2(right, mid), Align2::RIGHT_CENTER, format!("{wr:.1} %"), bold(13.0), wr_color_n(wr, mg));
+                }
+                self.drawn.champ_modes += 1;
+                if resp.clicked() && i != mode {
+                    new_mode = Some(i);
+                }
+                continue;
+            }
             p.text(pos2(rect.left() + 14.0, rect.top() + 9.0), Align2::LEFT_TOP, tr(MODE_SHORT[i]), bold(13.0), lerp_color(SUB, TEXT, sel));
             if mg > 0 {
                 let wr = mw as f32 * 100.0 / mg as f32;
-                p.text(pos2(rect.left() + 14.0, rect.top() + 26.0), Align2::LEFT_TOP, format!("{wr:.1} %"), head(22.0), wr_color(wr));
-                p.text(pos2(rect.left() + 14.0, rect.bottom() - 8.0), Align2::LEFT_BOTTOM, if mg == 1 { tr("1 Spiel") } else { tr(format!("{mg} Spiele")) }, FontId::proportional(11.5), MUTED);
+                p.text(pos2(rect.left() + 14.0, rect.top() + 26.0), Align2::LEFT_TOP, format!("{wr:.1} %"), head(22.0), wr_color_n(wr, mg));
+                p.text(pos2(rect.left() + 14.0, rect.bottom() - 8.0), Align2::LEFT_BOTTOM, if mg == 1 { tr("1 Spiel") } else { tr(format!("{} Spiele", thousands(mg as i64))) }, FontId::proportional(11.5), MUTED);
             } else {
                 p.text(pos2(rect.left() + 14.0, rect.top() + 26.0), Align2::LEFT_TOP, "–", head(22.0), MUTED);
                 p.text(pos2(rect.left() + 14.0, rect.bottom() - 8.0), Align2::LEFT_BOTTOM, tr("keine Spiele"), FontId::proportional(11.5), MUTED);
@@ -521,8 +556,42 @@ impl App {
             }
         }
         ui.add_space(14.0);
+        let group = meta::MODES[mode].0;
+        // Kluft: Build je Rolle, die auf dem Champion wirklich gespielt wird
+        if mode == 0 {
+            let total: u32 = data.roles.iter().filter_map(|m| m.get(&champ)).map(|v| v.0).sum();
+            let mut lanes: Vec<(u8, u32)> = (0..5u8).filter_map(|r| data.roles[r as usize].get(&champ).map(|v| (r, v.0))).collect();
+            lanes.sort_by(|a, b| b.1.cmp(&a.1));
+            if lanes.len() >= 2 && total > 0 {
+                let names: Vec<String> = lanes.iter().map(|(r, n)| format!("{} {:.0} %", tr(meta::ROLE_NAMES[*r as usize]), *n as f32 * 100.0 / total as f32)).collect();
+                let cur = lanes.iter().position(|l| Some(l.0) == lane).unwrap_or(0);
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    if let Some(i) = tabs(ui, "champlane", &names, cur) {
+                        self.meta.champ_lane = Some(lanes[i].0);
+                    }
+                });
+                self.drawn.champ_lanes = lanes.len();
+                ui.add_space(12.0);
+            }
+        }
         // Builds
-        let plans = self.champ_plans(s, champ, mode);
+        let plans = self.champ_plans(s, champ, mode, lane);
+        if webbuilds::pending(champ, group, lane) {
+            ui.horizontal(|ui| {
+                ui.add(egui::Spinner::new().size(16.0).color(ACCENT_LIGHT));
+                ui.label(rt("Builds werden von OP.GG geladen …").size(13.0).color(SUB));
+            });
+            ui.add_space(10.0);
+        } else if webbuilds::unreachable(champ, group, lane) {
+            ui.horizontal(|ui| {
+                ui.label(rt("OP.GG ist gerade nicht erreichbar – LUMA zeigt, was es selbst gesammelt hat.").size(13.0).color(SUB));
+                if btn(ui, rt("Nochmal versuchen").size(12.5), false).clicked() {
+                    webbuilds::retry();
+                }
+            });
+            ui.add_space(10.0);
+        }
         if plans.is_empty() {
             card(ui, |ui| {
                 ui.set_width(ui.available_width());
@@ -532,14 +601,13 @@ impl App {
         } else {
             let total: f64 = plans[0].styles.iter().map(|o| o.games).sum();
             // keine Spiele in diesem Modus: sagen, woher der Build stammt
-            let group = meta::MODES[mode].0;
-            if plans[0].data_group != group {
+            if plans[0].data_group != group && !webbuilds::pending(champ, group, lane) {
                 self.drawn.champ_borrowed = true;
-                let from = crate::stats::mode_name(&plans[0].data_group);
+                let from = meta::MODES.iter().position(|m| m.0 == plans[0].data_group).map_or(String::new(), |i| tr(MODE_SHORT[i]));
                 Frame::NONE.fill(CARD).stroke(Stroke::new(1.0, TEAL)).corner_radius(R).inner_margin(Margin::symmetric(14, 10)).show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.label(rt(format!("Noch keine Spiele mit {} in {} – der Build unten stammt aus {}.", ddragon::champion_name(champ), tr(MODE_SHORT[mode]), from)).size(13.0).bold().color(TEXT));
-                    ui.label(rt("LUMA lädt ab 3.4.1 ganze Spiele aller Modi aus den Verläufen der Spieler, die es sieht. Sobald Spiele in diesem Modus da sind, stehen hier eigene Zahlen und Builds.").size(12.0).color(SUB));
+                    ui.label(rt(if mode >= MAIN { "Für diesen Champion gibt es in diesem Modus keine Daten – vielleicht ist er dort nicht spielbar." } else { "LUMA lädt ab 3.4.1 ganze Spiele aller Modi aus den Verläufen der Spieler, die es sieht. Sobald Spiele in diesem Modus da sind, stehen hier eigene Zahlen und Builds." }).size(12.0).color(SUB));
                 });
                 ui.add_space(10.0);
             }
@@ -547,17 +615,24 @@ impl App {
             self.build_card(ui, champ, &plans[0], true, None, 0);
             ui.add_space(14.0);
             section_title(ui, "Off-Meta-Builds");
-            if plans.len() == 1 {
+            if plans.len() == 1 && plans[0].web {
+                ui.label(rt("Fast alle spielen diesen Champion hier im selben Stil – andere Zusammenstellungen stehen darunter.").size(12.5).color(MUTED));
+            } else if plans.len() == 1 {
                 ui.label(rt("Keine Off-Meta-Builds mit genug Spielen in diesem Modus (mind. 3 Spiele und 8 % der Builds).").size(12.5).color(MUTED));
             }
             for (k, p) in plans.iter().enumerate().skip(1) {
                 let share = p.styles.iter().find(|o| Some(o.style) == p.style).map(|o| if total > 0.0 { o.games * 100.0 / total } else { 0.0 });
-                self.build_card(ui, champ, p, false, share, k);
+                self.build_card(ui, champ, p, false, share.filter(|s| *s > 0.0), k);
                 ui.add_space(10.0);
+            }
+            if !plans[0].variants.is_empty() {
+                ui.add_space(6.0);
+                section_title(ui, "Weitere beliebte Builds");
+                self.variant_list(ui, champ, &plans[0]);
             }
         }
         // ARAM: Mayhem: die besten Augmente
-        if meta::MODES[mode].0 == "KIWI" {
+        if matches!(group, "KIWI" | "KIWIC") {
             let augs = self.aug_data(&s.db, champ);
             if !augs.0.is_empty() {
                 ui.add_space(12.0);
@@ -633,16 +708,20 @@ impl App {
                 });
                 let games = opt.as_ref().map_or(plan.games as f64, |o| o.games);
                 let wr = opt.as_ref().map(|o| o.winrate() as f32);
-                let mut line = String::new();
-                if let Some(w) = wr {
-                    line += &format!("{w:.1} % {} · ", tr("Siegquote"));
+                if games > 0.0 {
+                    let mut line = String::new();
+                    if let Some(w) = wr {
+                        line += &format!("{w:.1} % {} · ", tr("Siegquote"));
+                    }
+                    line += &tr(format!("≈ {} Spiele", thousands(games.round() as i64)));
+                    if let Some(sh) = share {
+                        line += &format!(" · {sh:.0} % {}", tr("der Builds"));
+                    }
+                    ui.label(RichText::new(line).size(12.5).color(wr.map_or(SUB, wr_color)));
+                } else {
+                    ui.label(rt("Am häufigsten gespielt – Siegquoten nennt OP.GG für diesen Modus nicht").size(12.5).color(SUB));
                 }
-                line += &tr(format!("≈ {:.0} Spiele", games));
-                if let Some(sh) = share {
-                    line += &format!(" · {sh:.0} % {}", tr("der Builds"));
-                }
-                ui.label(RichText::new(line).size(12.5).color(wr.map_or(SUB, wr_color)));
-                ui.label(rt(format!("Items: {}", plan.source)).size(11.0).color(MUTED));
+                ui.label(rt(format!("Items: {}", tr(&plan.source))).size(11.0).color(MUTED));
                 ui.add_space(8.0);
                 // kompletter Build: Kern, Stiefel und die besten situativen Items bis 6
                 let mut full: Vec<i64> = plan.core.iter().map(|p| p.id).collect();
@@ -678,7 +757,7 @@ impl App {
                                 ui.spacing_mut().item_spacing.y = 1.0;
                                 let r = self.stat_item(ui, p.id, 42.0, p.games, p.winrate());
                                 step_number(ui.painter(), r.rect, i + 1);
-                                ui.label(rt(format!("{:.0} %", p.winrate())).size(11.0).color(wr_color(p.winrate() as f32)));
+                                item_rate(ui, p, 11.0);
                             });
                         }
                     });
@@ -687,7 +766,7 @@ impl App {
                             ui.vertical(|ui| {
                                 ui.spacing_mut().item_spacing.y = 1.0;
                                 self.stat_item(ui, b.id, 42.0, b.games, b.winrate());
-                                ui.label(rt(format!("{:.0} %", b.winrate())).size(11.0).color(wr_color(b.winrate() as f32)));
+                                item_rate(ui, b, 11.0);
                             });
                         });
                     }
@@ -697,7 +776,18 @@ impl App {
                                 ui.vertical(|ui| {
                                     ui.spacing_mut().item_spacing.y = 1.0;
                                     self.stat_item(ui, p.id, 34.0, p.games, p.winrate());
-                                    ui.label(rt(format!("{:.0} %", p.winrate())).size(10.5).color(wr_color(p.winrate() as f32)));
+                                    item_rate(ui, p, 10.5);
+                                });
+                            }
+                        });
+                    }
+                    if !plan.prism.is_empty() {
+                        item_group(ui, "Prismatisch", |ui| {
+                            for p in &plan.prism {
+                                ui.vertical(|ui| {
+                                    ui.spacing_mut().item_spacing.y = 1.0;
+                                    self.stat_item(ui, p.id, 34.0, p.games, p.winrate());
+                                    item_rate(ui, p, 10.5);
                                 });
                             }
                         });
@@ -722,6 +812,9 @@ impl App {
                         }
                     });
                 }
+                if meta_build && plan.web {
+                    self.web_runes(ui, champ, plan);
+                }
             });
         });
         if use_it {
@@ -730,10 +823,103 @@ impl App {
         }
     }
 
+    /// Runen und Reihenfolge der Fähigkeiten zum Build, laut OP.GG.
+    fn web_runes(&mut self, ui: &mut Ui, champ: i64, plan: &ItemPlan) {
+        let Some(w) = webbuilds::build(champ, &plan.group, plan.role) else { return };
+        if w.runes.is_empty() && w.skills.is_empty() {
+            return;
+        }
+        ui.add_space(10.0);
+        rule(ui);
+        ui.add_space(6.0);
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(24.0, 10.0);
+            for (i, r) in w.runes.iter().take(2).enumerate() {
+                let wr = r.win as f32 * 100.0 / r.play.max(1) as f32;
+                item_group(ui, if i == 0 { "Runen" } else { "Runen, zweite Wahl" }, |ui| {
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    for (k, id) in r.perks.iter().take(6).enumerate() {
+                        self.rune_icon(ui, *id, if k == 0 { 34.0 } else { 26.0 }).on_hover_text(tr(ddragon::rune_name(*id)));
+                    }
+                    ui.add_space(4.0);
+                    ui.label(RichText::new(format!("{wr:.1} %")).size(12.5).color(wr_color(wr))).on_hover_text(tr(format!("{} Spiele", thousands(r.play as i64))));
+                });
+                self.drawn.champ_runes += 1;
+            }
+            if !w.skills.is_empty() {
+                item_group(ui, "Fähigkeiten ausbauen", |ui| {
+                    for (i, k) in w.skills.iter().enumerate() {
+                        if i > 0 {
+                            ui.label(rt(glyphs::ic::CARET_RIGHT).size(13.0).color(MUTED));
+                        }
+                        let (r, _) = ui.allocate_exact_size(vec2(26.0, 26.0), Sense::hover());
+                        ui.painter().rect_filled(r, CornerRadius::same(6), if i == 0 { ACCENT } else { CARD2 });
+                        ui.painter().text(r.center(), Align2::CENTER_CENTER, k, bold(13.5), if i == 0 { ON_ACCENT } else { TEXT });
+                    }
+                });
+            }
+        });
+    }
+
+    /// Andere Kern-Builds: je Zeile drei Items in Kaufreihenfolge, Siegquote, Spiele, Anteil.
+    fn variant_list(&mut self, ui: &mut Ui, champ: i64, plan: &ItemPlan) {
+        let t = self.appear(ui, ("champvariants", champ), 0.1, 0.3);
+        let all: u32 = plan.variants.iter().map(|v| v.play).max().unwrap_or(0);
+        ui.scope(|ui| {
+            ui.multiply_opacity(t);
+            card(ui, |ui| {
+                ui.set_width(ui.available_width());
+                for (i, v) in plan.variants.iter().enumerate() {
+                    if i > 0 {
+                        rule(ui);
+                    }
+                    self.drawn.champ_variants += 1;
+                    row(ui, 42.0, |ui| {
+                        ui.spacing_mut().item_spacing.x = 6.0;
+                        for (k, id) in v.ids.iter().enumerate() {
+                            if k > 0 {
+                                ui.label(rt(glyphs::ic::CARET_RIGHT).size(12.0).color(MUTED));
+                            }
+                            self.item_icon(ui, *id, 34.0);
+                        }
+                        ui.add_space(8.0);
+                        let names: Vec<String> = v.ids.iter().map(|id| ddragon::item_name(*id)).collect();
+                        let numbers = if v.play > 0 { 220.0 } else { 0.0 };
+                        let w = (ui.available_width() - numbers).max(40.0);
+                        ui.allocate_ui_with_layout(vec2(w, 34.0), Layout::left_to_right(Align::Center), |ui| {
+                            ui.set_width(w);
+                            ui.add(egui::Label::new(RichText::new(names.join(" · ")).size(12.5).color(SUB)).truncate());
+                        });
+                        if v.play > 0 {
+                            let wr = v.win as f32 * 100.0 / v.play as f32;
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                let (bar, _) = ui.allocate_exact_size(vec2(60.0, 5.0), Sense::hover());
+                                ui.painter().rect_filled(bar, CornerRadius::same(2), CARD2);
+                                ui.painter().rect_filled(bar.with_max_x(bar.left() + bar.width() * v.play as f32 / all.max(1) as f32), CornerRadius::same(2), ACCENT_LIGHT);
+                                ui.label(rt(format!("{} Spiele", thousands(v.play as i64))).size(12.0).color(MUTED));
+                                ui.label(RichText::new(format!("{wr:.1} %")).size(14.0).bold().color(wr_color(wr)));
+                            });
+                        }
+                    });
+                }
+            });
+        });
+    }
+
     /// Item-Bild mit Name, Siegquote und Spielen beim Überfahren.
     fn stat_item(&mut self, ui: &mut Ui, id: i64, size: f32, games: f64, wr: f64) -> egui::Response {
         let r = self.icon(ui, &format!("item_{id}"), Some(ddragon::item_icon_url(id)), size, "");
-        r.on_hover_text(format!("{}\n{wr:.0} % {} · {}", ddragon::item_name(id), tr("Siegquote"), tr(format!("≈ {:.0} Spiele", games))))
+        if games <= 0.0 {
+            return r.on_hover_text(ddragon::item_name(id));
+        }
+        r.on_hover_text(format!("{}\n{wr:.0} % {} · {}", ddragon::item_name(id), tr("Siegquote"), tr(format!("≈ {} Spiele", thousands(games.round() as i64)))))
+    }
+}
+
+/// Siegquote unter einem Item (nichts, wenn es keine Zahlen gibt).
+fn item_rate(ui: &mut Ui, p: &crate::builds::ItemPick, size: f32) {
+    if p.games > 0.0 {
+        ui.label(rt(format!("{:.0} %", p.winrate())).size(size).color(wr_color_n(p.winrate() as f32, p.games as u32)));
     }
 }
 

@@ -29,6 +29,7 @@ mod ui;
 #[cfg(windows)]
 mod uninstall;
 mod update;
+mod webbuilds;
 #[cfg(windows)]
 mod winproc;
 
@@ -182,6 +183,7 @@ fn main() {
             checks::record("auto_open", true, "beim Start des League-Clients geöffnet");
         }
     }
+    webbuilds::set_enabled(settings.web_builds);
     let (speed, start_in_game) = if screenshot.is_some() {
         settings.demo = true;
         // Prüfbild der Seitenleiste: LUMA_SHOT_NAV=collapsed | meta
@@ -823,7 +825,46 @@ fn self_test(out: &PathBuf) -> bool {
         app.meta.champ_sel = None;
         app.meta.champ_mode = None;
     }
-    let champs_ok = home_tiles >= 50 && home_pills == 5 && home_sorts == 4 && sorted && sections >= 2 && borrowed && filter_tags >= 10 && roles_ok && champ_view.0 == 4 && champ_view.1 && champ_view.2 >= 1;
+    // Builds von OP.GG (eingelegt, ohne Netz): ein Champion ganz ohne eigene Spiele bekommt auf
+    // der Kluft und in Mayhem einen Build, Rollen, Runen, weitere Builds und eine Stufe.
+    let (web_ok, web_detail) = {
+        let db = shared.lock().unwrap().db.clone();
+        let champ = {
+            let db = db.lock().unwrap();
+            let have: std::collections::HashSet<i64> = db.samples.iter().map(|x| x.c).collect();
+            ddragon::with(|d| d.champions.keys().copied().filter(|c| !have.contains(c)).min()).unwrap_or(904)
+        };
+        let before = { let db = db.lock().unwrap(); db.games_for(champ, "SR") + db.games_for(champ, "KIWI") };
+        webbuilds::test_put(webbuilds::sample_overviews(champ), webbuilds::sample_builds(champ));
+        let plan = |role| { let db = db.lock().unwrap(); db.recommend_role(champ, "SR", role, None) };
+        let (top, jungle) = (plan(None), plan(Some(1)));
+        let mayhem = db.lock().unwrap().recommend(champ, "KIWI");
+        let lent = db.lock().unwrap().recommend(champ, "DOOM");
+        let tiers: Vec<bool> = ["SR", "KIWI"].iter().map(|g| meta::tier_list(&db.lock().unwrap(), g, None).rows.iter().any(|r| r.champion == champ)).collect();
+        let mut seen = Vec::new();
+        for mode in [0, 2] {
+            app.open_champ(champ);
+            app.meta.champ_mode = Some(mode);
+            for _ in 0..2 {
+                ctx.run_ui(raw(), |ui| app.draw(ui)).textures_delta.clear();
+            }
+            seen.push((app.drawn.champ_meta, app.drawn.champ_lanes, app.drawn.champ_runes, app.drawn.champ_variants));
+        }
+        app.meta.champ_sel = None;
+        app.meta.champ_mode = None;
+        webbuilds::set_enabled(false);
+        let core = |p: &builds::ItemPlan| p.core.iter().map(|x| x.id).collect::<Vec<_>>();
+        let ok = before == 0
+            && core(&top) == [3078, 6631, 6333]
+            && core(&jungle) == [6610, 3071, 6333]
+            && core(&mayhem) == [6610, 6333, 3078]
+            && (core(&lent), lent.data_group.as_str()) == (vec![3078, 6631, 6333], "SR")
+            && tiers == [true, true]
+            && seen[0].0 && seen[0].1 == 2 && seen[0].2 >= 1 && seen[0].3 >= 1
+            && seen[1].0 && seen[1].1 == 0 && seen[1].3 >= 1;
+        (ok, format!("{} (vorher {before} Spiele): Kern Top {:?}, Jungle {:?}, Mayhem {:?}, in Tier-Listen {tiers:?}, Seite (Build, Rollen, Runen, weitere) {seen:?}", ddragon::champion_name(champ), core(&top), core(&jungle), core(&mayhem)))
+    };
+    let champs_ok = web_ok && home_tiles >= 50 && home_pills == 1 + meta::MODES.len() && home_sorts == 4 && sorted && sections >= 2 && borrowed && filter_tags >= 10 && roles_ok && champ_view.0 == meta::MODES.len() && champ_view.1 && champ_view.2 >= 1;
     app.page = ui::Page::Live;
     let load = |a: &std::sync::atomic::AtomicU32| a.load(std::sync::atomic::Ordering::Relaxed);
     let r0 = load(&ui::ROLLED);
@@ -896,7 +937,7 @@ fn self_test(out: &PathBuf) -> bool {
     }
     let hud_ok = update_card && check_rows == checks::POINTS.len() && sizes_ok && en_ok && live.overview && live.overview_first && calm_ok && nav_ok && live.status_bar && live.player_rows >= 10 && live.rows_with_stats >= 10 && detail && search_ok && profile_ok && meta_ok && decor_ok && toasts_ok && party_ok && known_rows >= 3 && idle_ok && styles_ok && style_cmd_ok && design_ok && champs_ok && libs_ok;
     let hud_detail = format!(
-        "Statusleiste {}, Spielerzeilen {}, davon mit Statistik {}, Build-Karte {}, eingebettete Detailansicht {}, Suchseite (mittig, Spieler-Karten) {:?}, nach „Neue Suche“ {}, Spielersuche gefunden {}, Anzeigetafel-Zeilen {}, anklickbare Spielernamen {}; Profil: Heute-Karte {}, Abschnitte {}, Spielkarten {}, Champion-Karten {}, LP-Diagramm {}, eigene Spiele {}, LP-Punkte {}, ganze Spiele geladen {}; Aktualisieren: Seite blieb stehen {}, Spielkarten währenddessen mind. {}, fertig {}; Meta-Seiten gezeichnet {}, Tier-Liste Champions {}, Augment-Karten {}, TFT-Items {}, News-Blöcke {}, Pick-&-Ban-Listen {}; ruhig (eingeschwungen/nach Pause/nach neuen Daten) Live {:?}, Profil {:?}, Tier {:?}; Seitenleiste (Einträge, eingeklappt) normal {:?}, auf Meta-Seite {:?}, eingeklappt {:?}; Übersicht (gezeichnet, vor den Spielern, Items, Spielerzeilen) bei 1520×940 {:?}, 1360×820 {:?}, 980×620 {:?}; Englisch: Spielerzeilen {}, Übersetzung {}; Selbstprüfung Zeilen {}; Update-Karte {}; Zier-Neuzeichnen im Hintergrund/aktiv {:?}; Kurzmeldungen sichtbar {} / nach 6 s {}; Partys: markierte Zeilen {}, Spieler {}, Gruppen {}; Letztes Spiel {}, Form {}, „Kennst du schon“-Zeilen {}; Symbole Seitenleiste {:?}, Werte-Symbole {}; Startseite (Profilkopf, Letztes Spiel, Heute, Spielkarten) {:?}; Build-Stile: {}; {}; Design (Quellen-Zeilen, Schnellsuche alle/„tier“/per Tastatur geöffnet, rollende Zahlen, „Spiel gefunden“-Feld, Einblendungen+Zier bei „Animationen aus“) {:?}; Champion-Seite: Kacheln {}, Modus-Filter {}, Sortierknöpfe {}, nach Stufe sortiert {} in {} Stufen-Abschnitten, Hinweis „Build aus anderem Modus“ {}, Stufen im Filter {}, Kluft-Rollen (Knöpfe, Champions mit Stufe je Rolle, Stufen S+/S/A/B/C/D in „Alle Rollen“) {:?}, {} mit (Modus-Reiter, Meta-Build, Off-Meta-Builds) {:?}; Suche mit Tippfehlern (von 4) / Tier-Tabelle Zeilen / ziehbare Champions / Reihenfolge nach dem Ziehen {:?}; großes Champion-Bild / Farbstimmung gezeichnet (brauchen geladene Bilder) {:?}; Bildzeit ms: {}",
+        "Builds von OP.GG {web_detail}; Statusleiste {}, Spielerzeilen {}, davon mit Statistik {}, Build-Karte {}, eingebettete Detailansicht {}, Suchseite (mittig, Spieler-Karten) {:?}, nach „Neue Suche“ {}, Spielersuche gefunden {}, Anzeigetafel-Zeilen {}, anklickbare Spielernamen {}; Profil: Heute-Karte {}, Abschnitte {}, Spielkarten {}, Champion-Karten {}, LP-Diagramm {}, eigene Spiele {}, LP-Punkte {}, ganze Spiele geladen {}; Aktualisieren: Seite blieb stehen {}, Spielkarten währenddessen mind. {}, fertig {}; Meta-Seiten gezeichnet {}, Tier-Liste Champions {}, Augment-Karten {}, TFT-Items {}, News-Blöcke {}, Pick-&-Ban-Listen {}; ruhig (eingeschwungen/nach Pause/nach neuen Daten) Live {:?}, Profil {:?}, Tier {:?}; Seitenleiste (Einträge, eingeklappt) normal {:?}, auf Meta-Seite {:?}, eingeklappt {:?}; Übersicht (gezeichnet, vor den Spielern, Items, Spielerzeilen) bei 1520×940 {:?}, 1360×820 {:?}, 980×620 {:?}; Englisch: Spielerzeilen {}, Übersetzung {}; Selbstprüfung Zeilen {}; Update-Karte {}; Zier-Neuzeichnen im Hintergrund/aktiv {:?}; Kurzmeldungen sichtbar {} / nach 6 s {}; Partys: markierte Zeilen {}, Spieler {}, Gruppen {}; Letztes Spiel {}, Form {}, „Kennst du schon“-Zeilen {}; Symbole Seitenleiste {:?}, Werte-Symbole {}; Startseite (Profilkopf, Letztes Spiel, Heute, Spielkarten) {:?}; Build-Stile: {}; {}; Design (Quellen-Zeilen, Schnellsuche alle/„tier“/per Tastatur geöffnet, rollende Zahlen, „Spiel gefunden“-Feld, Einblendungen+Zier bei „Animationen aus“) {:?}; Champion-Seite: Kacheln {}, Modus-Filter {}, Sortierknöpfe {}, nach Stufe sortiert {} in {} Stufen-Abschnitten, Hinweis „Build aus anderem Modus“ {}, Stufen im Filter {}, Kluft-Rollen (Knöpfe, Champions mit Stufe je Rolle, Stufen S+/S/A/B/C/D in „Alle Rollen“) {:?}, {} mit (Modus-Reiter, Meta-Build, Off-Meta-Builds) {:?}; Suche mit Tippfehlern (von 4) / Tier-Tabelle Zeilen / ziehbare Champions / Reihenfolge nach dem Ziehen {:?}; großes Champion-Bild / Farbstimmung gezeichnet (brauchen geladene Bilder) {:?}; Bildzeit ms: {}",
         live.status_bar, live.player_rows, live.rows_with_stats, live.build_card, detail, search_home, search_back, found.is_some(), board_rows, links,
         prof[0].today_card, prof[0].profile_sections, prof[0].match_cards, prof[1].pool_cards, prof[2].lp_chart, my_games, lp_points, details, kept, if min_cards == usize::MAX { 0 } else { min_cards }, refreshed,
         meta.iter().filter(|d| d.meta_page).count(), meta[0].tier_rows, meta[1].augment_cards, meta[2].tft_items, meta[3].news_blocks, meta[4].pickban_lists, calm[0], calm[1], calm[2], nav[0], nav[1], nav[2], sizes[0], sizes[1], sizes[2], en_rows, en_ok, check_rows, update_card, decor, toasts, toasts_after, live.party_rows, parties.len(), party_colors.len(), prof[0].last_game_card, prof[0].form_section, known_rows, nav_icons, prof[0].stat_icons, idle, styles_detail, style_cmd_detail, design, home_tiles, home_pills, home_sorts, sorted, sections, borrowed, filter_tags, roles_view, multi.map(ddragon::champion_name).unwrap_or_default(), champ_view, libs, look, frame_ms.join(", ")

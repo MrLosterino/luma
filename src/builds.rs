@@ -6,6 +6,8 @@
 //!   sieht (eigene Spiele und die letzten Spiele aller Mitspieler), wird
 //!   gespeichert; dazu die vorhandenen LUMA-Daten und – falls eingerichtet –
 //!   der eigene Community-Server.
+//! - Fertige Builds von OP.GG (`webbuilds`) gehen vor, wo sie auf mehr Spielen beruhen;
+//!   in ARAM: Mayhem (dort ohne Zahlen) nur, solange die eigenen Daten dünn sind.
 //! - Schreiben wie Blitz: Datei "!!!luma-0.json" im Ordner
 //!   Config/Global/Recommended des Spiels (priority, sortrank 1000000000),
 //!   ersatzweise als Item-Set über den Client (wie LUMA).
@@ -14,6 +16,7 @@ use crate::ddragon;
 use crate::lcu::ClientApi;
 use crate::settings::{app_dir, luma_dir};
 use crate::stats::GameRow;
+use crate::webbuilds::{self, WebBuild};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -38,6 +41,16 @@ pub const MIN_ITEM_GOLD: i64 = 900;
 pub const MIN_STYLE_GAMES: f64 = 3.0;
 /// … und nur, wenn mindestens dieser Anteil der Spiele des Champions ihn nutzt (geschätzt).
 pub const MIN_STYLE_SHARE: f64 = 0.08;
+
+/// ARAM: Mayhem: ab so vielen eigenen (oder Community-)Spielen auf einem Champion gilt der Build
+/// daraus, darunter der von OP.GG (geschätzt).
+pub const OWN_MAYHEM_ENOUGH: usize = 30;
+/// Andere Build-Stile aus OP.GG: ab so vielen Spielen und diesem Anteil (geschätzt).
+pub const WEB_STYLE_GAMES: f64 = 20.0;
+pub const WEB_STYLE_SHARE: f64 = 0.02;
+/// „Weitere beliebte Builds“: höchstens so viele, jeder mit mindestens so vielen Spielen (geschätzt).
+pub const VARIANTS: usize = 8;
+pub const VARIANT_GAMES: u32 = 10;
 
 /// Build-Stil eines Item-Builds. Der häufigste Stil eines Champions ist sein Standard;
 /// andere, die oft genug gespielt werden, lassen sich wählen („nur AP“, „voll Krit“ …).
@@ -155,21 +168,44 @@ impl StyleOption {
 /// Modusgruppe für die Item-Statistik.
 pub fn mode_group(queue: i64, mode: &str) -> &'static str {
     let m = mode.to_uppercase();
-    if queue == 2400 || m.starts_with("KIWI") {
+    if m == "KIWI_JADE" || matches!(queue, 2450 | 3280) {
+        "KIWIC"
+    } else if m.starts_with("KIWI") || matches!(queue, 2400..=2410 | 3240 | 3270) {
         "KIWI"
     } else if queue == 450 || m == "ARAM" {
         "ARAM"
-    } else if queue == 1700 || queue == 1710 || m == "CHERRY" {
+    } else if matches!(queue, 1700..=1750) || m == "CHERRY" {
         "ARENA"
+    } else if m.contains("URF") || matches!(queue, 900..=911 | 1010..=1012 | 1900) {
+        "URF"
+    } else if m == "NEXUSBLITZ" || matches!(queue, 1200 | 1300) {
+        "NEXUS"
+    } else if m.starts_with("DOOM") || matches!(queue, 4200..=4262) {
+        "DOOM"
     } else {
         "SR"
     }
 }
 
+/// Der Modus selbst und danach die ähnlichsten, aus denen ein Build ausgeliehen wird.
+fn near_groups(group: &str) -> Vec<&'static str> {
+    match group {
+        "KIWI" => vec!["KIWI", "ARAM", "SR"],
+        "KIWIC" => vec!["KIWIC", "KIWI", "ARAM", "SR"],
+        "URF" => vec!["URF", "SR", "ARAM", "KIWI"],
+        "NEXUS" => vec!["NEXUS", "SR", "ARAM", "KIWI"],
+        "DOOM" => vec!["DOOM", "SR", "ARAM", "KIWI"],
+        "ARAM" => vec!["ARAM", "KIWI", "SR"],
+        "ARENA" => vec!["ARENA", "SR", "ARAM", "KIWI"],
+        _ => vec!["SR", "ARAM", "KIWI"],
+    }
+}
+
 pub fn map_for_group(group: &str) -> i64 {
     match group {
-        "KIWI" | "ARAM" => 12,
+        "KIWI" | "KIWIC" | "ARAM" => 12,
         "ARENA" => 30,
+        "NEXUS" => 21,
         _ => 11,
     }
 }
@@ -414,14 +450,152 @@ impl ItemDb {
     /// Empfohlener Build in einem gewählten Stil (`None` = Standard, der häufigste Stil).
     /// Ein Stil ohne Spiele auf dem Champion fällt auf den Standard zurück.
     pub fn recommend_style(&self, champ: i64, group: &str, want: Option<BuildStyle>) -> ItemPlan {
+        self.recommend_role(champ, group, None, want)
+    }
+
+    /// Wie `recommend_style`, auf der Kluft für eine bestimmte Rolle (`None` = Hauptrolle).
+    /// Nimmt OP.GG oder die eigenen Daten – je nachdem, was auf mehr Spielen beruht.
+    pub fn recommend_role(&self, champ: i64, group: &str, role: Option<u8>, want: Option<BuildStyle>) -> ItemPlan {
+        let web = webbuilds::build(champ, group, role);
+        if let Some(w) = &web {
+            let own = self.known_games(champ, group);
+            if if w.games > 0 { w.games as usize >= own } else { own < OWN_MAYHEM_ENOUGH } {
+                if let Some(p) = self.web_plan(w, want) {
+                    return p;
+                }
+            }
+        }
+        let mut plan = self.own_plan(champ, group, want);
+        // Weder OP.GG noch eigene Spiele in diesem Modus (Champion dort nicht dabei): der Build
+        // von OP.GG aus dem ähnlichsten Modus ist besser als wenige eigene Spiele von dort.
+        if web.is_none() && self.known_games(champ, group) == 0 && !webbuilds::pending(champ, group, role) {
+            for g in near_groups(group).into_iter().skip(1) {
+                let Some(mut p) = webbuilds::build(champ, g, None).and_then(|w| self.web_plan(&w, want)) else { continue };
+                p.group = group.to_string();
+                p.source = format!("{} (Daten aus {})", p.source, crate::stats::mode_name(g));
+                return p;
+            }
+        }
+        if let Some(w) = &web {
+            let core: Vec<i64> = plan.core.iter().map(|p| p.id).collect();
+            plan.variants = web_variants(w, &core);
+        }
+        plan
+    }
+
+    /// Spiele auf dem Champion in diesem Modus: eigene oder Community, was mehr ist.
+    fn known_games(&self, champ: i64, group: &str) -> usize {
+        let com = self.community.get(group).and_then(|c| c["champs"][champ.to_string()][0].as_u64()).unwrap_or(0) as usize;
+        self.games_for(champ, group).max(com)
+    }
+
+    /// Build aus den Daten von OP.GG; `None`, wenn kein Kern-Build mit bekannten Items dabei ist.
+    fn web_plan(&self, w: &WebBuild, want: Option<BuildStyle>) -> Option<ItemPlan> {
+        let numbers = w.core.iter().any(|e| e.play > 0);
+        let known: Vec<&webbuilds::Entry> = w.core.iter().filter(|e| e.ids.iter().all(|i| ddragon::item(*i).is_some())).collect();
+        // Gewicht: Spiele, sonst der Platz in der Liste
+        let n = known.len();
+        let rated: Vec<(&webbuilds::Entry, Option<BuildStyle>, f64)> =
+            known.into_iter().enumerate().map(|(i, e)| (e, classify(&e.ids), if numbers { e.play as f64 } else { (n - i) as f64 })).collect();
+        if rated.is_empty() {
+            return None;
+        }
+        let total: f64 = rated.iter().map(|r| r.2).sum();
+        let mut styles: Vec<(StyleOption, f64)> = Vec::new();
+        for (e, st, wt) in &rated {
+            let Some(st) = st else { continue };
+            let i = styles.iter().position(|s| s.0.style == *st).unwrap_or_else(|| {
+                styles.push((StyleOption { style: *st, games: 0.0, wins: 0.0 }, 0.0));
+                styles.len() - 1
+            });
+            styles[i].0.games += e.play as f64;
+            styles[i].0.wins += e.win as f64;
+            styles[i].1 += wt;
+        }
+        styles.sort_by(|a, b| b.1.total_cmp(&a.1));
+        let standard = styles.first().map(|s| s.0.style);
+        let styles: Vec<StyleOption> = styles
+            .into_iter()
+            .enumerate()
+            .filter(|(i, (o, wt))| *i == 0 || !numbers || (o.games >= WEB_STYLE_GAMES && *wt >= total * WEB_STYLE_SHARE))
+            .map(|(_, (o, _))| o)
+            .collect();
+        let chosen = want.filter(|x| styles.iter().any(|o| o.style == *x)).or(standard);
+        // bester Kern-Build eines Stils: oft gespielt, gute Siegquote zählt etwas mit
+        let best = |st: Option<BuildStyle>| {
+            rated.iter().filter(|r| st.is_none() || r.1 == st).max_by(|a, b| {
+                let s = |r: &(&webbuilds::Entry, Option<BuildStyle>, f64)| if numbers { item_score(r.2, r.0.win as f64) } else { r.2 };
+                s(a).total_cmp(&s(b))
+            })
+        };
+        let core = best(chosen)?.0;
+        // Zahlen je Item: von OP.GG, in ARAM: Mayhem aus den eigenen Spielen
+        let own: HashMap<i64, (f64, f64)> = if numbers { HashMap::new() } else { self.item_counts(w.champion, &w.group) };
+        let stat = |id: i64| -> (f64, f64) {
+            if !numbers {
+                return own.get(&id).copied().unwrap_or_default();
+            }
+            w.items.iter().find(|e| e.ids == [id]).map_or((core.play as f64, core.win as f64), |e| (e.play as f64, e.win as f64))
+        };
+        let pick = |id: i64, pos: usize| {
+            let (games, wins) = stat(id);
+            ItemPick { id, games, wins, avg_pos: pos as f64, score: item_score(games, wins) }
+        };
+        let entry = |e: &webbuilds::Entry| {
+            let (games, wins) = if e.play > 0 { (e.play as f64, e.win as f64) } else { own.get(&e.ids[0]).copied().unwrap_or_default() };
+            ItemPick { id: e.ids[0], games, wins, avg_pos: 0.0, score: 0.0 }
+        };
+        let fits = |id: i64| chosen.is_none_or(|st| ddragon::item(id).is_some_and(|i| st.fits(&i)));
+        let is_boots = |id: i64| ddragon::item(id).is_some_and(|i| i.boots);
+        let mut plan = ItemPlan {
+            champion: w.champion,
+            group: w.group.clone(),
+            data_group: w.group.clone(),
+            games: w.games as usize,
+            web: true,
+            role: w.role,
+            core: core.ids.iter().enumerate().map(|(i, id)| pick(*id, i)).collect(),
+            situational: w.items.iter().map(|e| e.ids[0]).filter(|id| !core.ids.contains(id) && !w.prism.iter().any(|p| p.ids[0] == *id) && usable(*id) && !is_boots(*id) && fits(*id)).take(SITUATIONAL_SIZE).map(|id| pick(id, CORE_SIZE)).collect(),
+            boots: w.boots.iter().find(|e| ddragon::item(e.ids[0]).is_some()).map(entry),
+            prism: w.prism.iter().filter(|e| ddragon::item(e.ids[0]).is_some()).take(4).map(entry).collect(),
+            start: w.start.first().map(|e| e.ids.clone()).unwrap_or_default(),
+            variants: web_variants(w, &core.ids),
+            style: chosen,
+            standard,
+            style_games: styles.iter().find(|o| Some(o.style) == chosen).map_or(0.0, |o| o.games),
+            styles,
+            ..Default::default()
+        };
+        let name = ddragon::champion_name(w.champion);
+        plan.source = if w.games > 0 {
+            format!("OP.GG: {} Spiele auf {name} (Patch {})", crate::ui::thousands(w.games as i64), w.version)
+        } else {
+            format!("OP.GG: beliebteste Builds auf {name} (Patch {})", w.version)
+        };
+        if plan.custom_style() {
+            plan.standard_core = best(standard).map(|r| r.0.ids.clone()).unwrap_or_default();
+        }
+        Some(plan)
+    }
+
+    /// Spiele und Siege je Item aus den eigenen Spielen eines Champions.
+    fn item_counts(&self, champ: i64, group: &str) -> HashMap<i64, (f64, f64)> {
+        let mut m: HashMap<i64, (f64, f64)> = HashMap::new();
+        for s in self.samples.iter().filter(|s| s.c == champ && s.g == group) {
+            for id in &s.i {
+                let e = m.entry(*id).or_default();
+                e.0 += 1.0;
+                e.1 += s.w as u8 as f64;
+            }
+        }
+        m
+    }
+
+    /// Build aus den eigenen Spielen und dem Community-Server.
+    fn own_plan(&self, champ: i64, group: &str, want: Option<BuildStyle>) -> ItemPlan {
         let mut plan = ItemPlan { champion: champ, group: group.to_string(), ..Default::default() };
         // Reihenfolge der Datenquellen: gleiche Modusgruppe, dann verwandte.
-        let groups: Vec<&str> = match group {
-            "KIWI" => vec!["KIWI", "ARAM", "SR"],
-            "ARAM" => vec!["ARAM", "KIWI", "SR"],
-            "ARENA" => vec!["ARENA", "SR", "ARAM", "KIWI"],
-            _ => vec!["SR", "ARAM", "KIWI"],
-        };
+        let groups = near_groups(group);
         let mut pool: Vec<&BuildSample> = Vec::new();
         let mut used_group = group.to_string();
         for g in &groups {
@@ -537,11 +711,10 @@ impl ItemDb {
                 pos += 1.0;
             }
         }
-        let score = |g: f64, w: f64| g * (0.75 + 0.5 * ((w + 2.5) / (g + 5.0)));
         let mut picks: Vec<ItemPick> = stats
             .into_iter()
             .filter(|(_, v)| v.0 > 0.0)
-            .map(|(id, (g, w, pos))| ItemPick { id, games: g, wins: w, avg_pos: pos / g, score: score(g, w) })
+            .map(|(id, (g, w, pos))| ItemPick { id, games: g, wins: w, avg_pos: pos / g, score: item_score(g, w) })
             .collect();
         picks.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap_or(std::cmp::Ordering::Equal));
         let (boots, main): (Vec<ItemPick>, Vec<ItemPick>) = picks.into_iter().partition(|p| ddragon::item(p.id).is_some_and(|i| i.boots));
@@ -569,10 +742,26 @@ impl ItemDb {
         }
         plan.source = src;
         if plan.custom_style() {
-            plan.standard_core = self.recommend_style(champ, group, None).core.iter().map(|p| p.id).collect();
+            plan.standard_core = self.own_plan(champ, group, None).core.iter().map(|p| p.id).collect();
         }
         plan
     }
+}
+
+/// Wertung eines Items oder Kern-Builds: Spiele, mit guter Siegquote etwas aufgewertet.
+fn item_score(g: f64, w: f64) -> f64 {
+    g * (0.75 + 0.5 * ((w + 2.5) / (g + 5.0)))
+}
+
+/// Andere Kern-Builds von OP.GG als der gezeigte, beliebteste zuerst.
+fn web_variants(w: &WebBuild, core: &[i64]) -> Vec<webbuilds::Entry> {
+    let numbers = w.core.iter().any(|e| e.play > 0);
+    w.core
+        .iter()
+        .filter(|e| e.ids != core && (!numbers || e.play >= VARIANT_GAMES) && e.ids.iter().all(|i| ddragon::item(*i).is_some()))
+        .take(VARIANTS)
+        .cloned()
+        .collect()
 }
 
 fn usable(id: i64) -> bool {
@@ -614,6 +803,13 @@ pub struct ItemPlan {
     pub style_games: f64,
     /// Kern-Items des Standard-Builds (nur gefüllt, wenn ein anderer Stil gewählt ist).
     pub standard_core: Vec<i64>,
+    /// Von OP.GG (sonst aus eigenen Daten) und für welche Rolle.
+    pub web: bool,
+    pub role: Option<u8>,
+    /// Startitems laut OP.GG, prismatische Items (Arena), andere beliebte Kern-Builds.
+    pub start: Vec<i64>,
+    pub prism: Vec<ItemPick>,
+    pub variants: Vec<webbuilds::Entry>,
 }
 
 impl ItemPlan {
@@ -624,8 +820,15 @@ impl ItemPlan {
     pub fn custom_style(&self) -> bool {
         self.style.is_some() && self.style != self.standard
     }
-    /// Startitems/Verbrauchsgüter je Modus (geschätzt, Standard-Shop).
+    /// Startitems/Verbrauchsgüter je Modus: laut OP.GG, sonst geschätzt (Standard-Shop).
     pub fn starters(&self) -> Vec<i64> {
+        if !self.start.is_empty() {
+            let mut v = self.start.clone();
+            if self.group == "SR" {
+                v.push(3340);
+            }
+            return v;
+        }
         match self.group.as_str() {
             "SR" => vec![2003, 2055, 3340],
             "ARENA" => vec![],
@@ -655,12 +858,20 @@ impl ItemPlan {
             if let Some(b) = &self.boots {
                 ids.insert(1.min(ids.len()), b.id);
             }
-            out.push(block(format!("Kern-Build ({wr:.0}% Siegquote · {} Spiele) – Reihenfolge links → rechts", self.games), ids));
+            let title = if g > 0.0 && self.games > 0 {
+                format!("Kern-Build ({wr:.0}% Siegquote · {} Spiele) – Reihenfolge links → rechts", self.games)
+            } else {
+                "Kern-Build – Reihenfolge links → rechts".into()
+            };
+            out.push(block(title, ids));
         } else if let Some(b) = &self.boots {
             out.push(block("Stiefel".into(), vec![b.id]));
         }
         if !self.situational.is_empty() {
             out.push(block("Situativ".into(), self.situational.iter().map(|p| p.id).collect()));
+        }
+        if !self.prism.is_empty() {
+            out.push(block("Prismatisch".into(), self.prism.iter().map(|p| p.id).collect()));
         }
         out
     }

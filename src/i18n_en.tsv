@@ -709,3 +709,34 @@ Reihenfolge ändern: Champion mit der Maus ziehen. Der erste wird zuerst versuch
 {} % Siege in den Spielen {} bis {}	{} % wins in games {} to {}
 Farbstimmung aus dem Champion-Bild im Hintergrund	Colour mood from the champion picture in the background
 Sprache & Aussehen	Language & look
+Am häufigsten gespielt – Siegquoten nennt OP.GG für diesen Modus nicht	Most played – OP.GG does not give win rates for this mode
+Builds und Champion-Zahlen von OP.GG laden	Load builds and champion numbers from OP.GG
+Builds werden von OP.GG geladen …	Loading builds from OP.GG …
+Champion suchen – bester Build je Modus, Meta und Off-Meta, von OP.GG und aus deinen eigenen Spielen.	Search a champion – best build per mode, meta and off-meta, from OP.GG and your own games.
+Damit hat jeder Champion in jedem Modus einen Build. Übertragen wird nur, welcher Champion gefragt ist.	Gives every champion a build in every mode. Only the champion you ask for is sent.
+Die stärksten Champions je Modus – von OP.GG und aus den Spielen, die LUMA gesehen hat	The strongest champions per mode – from OP.GG and the games LUMA has seen
+Fast alle spielen diesen Champion hier im selben Stil – andere Zusammenstellungen stehen darunter.	Almost everyone plays this champion the same way here – other item sets are listed below.
+Fähigkeiten ausbauen	Skill order
+Kluft, ARAM und Arena kommen von OP.GG. Für ARAM: Mayhem (und ohne Internet) zählen die Spiele, die LUMA selbst gesehen hat – von dir, Mit- und Gegenspielern und gesuchten Spielern.	Rift, ARAM and Arena come from OP.GG. For ARAM: Mayhem (and without internet) the games LUMA has seen itself count – yours, your teammates' and opponents', and those of players you searched.
+Kern-Build – Reihenfolge links → rechts	Core build – order left → right
+Nochmal versuchen	Try again
+OP.GG ist gerade nicht erreichbar – LUMA zeigt, was es selbst gesammelt hat.	OP.GG cannot be reached right now – LUMA shows what it has collected itself.
+OP.GG: beliebteste Builds auf {} (Patch {})	OP.GG: most popular builds on {} (patch {})
+OP.GG: {} Spiele auf {} (Patch {})	OP.GG: {} games on {} (patch {})
+OP.GG: {} Spieler-Spiele (Patch {})	OP.GG: {} player games (patch {})
+Runen, zweite Wahl	Runes, second choice
+Stufen von OP.GG (Patch {}) + {}	Tiers from OP.GG (patch {}) + {}
+Von OP.GG zum aktuellen Patch, ergänzt durch die Spiele, die LUMA selbst gesehen hat:	From OP.GG for the current patch, plus the games LUMA has seen itself:
+Weitere beliebte Builds	More popular builds
+eigene Builds	own builds
+Stufen von OP.GG (Patch {}) + {} Spieler-Spiele aus deinen Daten + Community-Server ({} Spiele)	Tiers from OP.GG (patch {}) + {} player games from your data + community server ({} games)
+Doom-Bots	Doom Bots
+Stufen von OP.GG (Patch {})	Tiers from OP.GG (patch {})
+Sondermodus: gibt es nur zeitweise – die Zahlen stammen vom genannten Patch.	Special mode: only available at times – the numbers are from the patch named here.
+Platz {}	Place {}
+{} Community-Spiele auf {} (Daten aus {})	{} community games on {} (data from {})
+{} Spiele auf {} (Daten aus {})	{} games on {} (data from {})
+{} Spiele auf {} + ähnliche Champions (Daten aus {})	{} games on {} + similar champions (data from {})
+Für diesen Champion gibt es in diesem Modus keine Daten – vielleicht ist er dort nicht spielbar.	There is no data for this champion in this mode – it may not be playable there.
+OP.GG: {} Spiele auf {} (Patch {}) (Daten aus {})	OP.GG: {} games on {} (patch {}) (data from {})
+OP.GG: beliebteste Builds auf {} (Patch {}) (Daten aus {})	OP.GG: most popular builds on {} (patch {}) (data from {})

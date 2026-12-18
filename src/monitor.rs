@@ -237,6 +237,14 @@ pub const PROFILE_GAMES: u32 = 40;
 /// Kill-Beteiligung und "Zuletzt zusammen gespielt".
 pub const PROFILE_DETAIL_GAMES: usize = 20;
 
+/// So lange wartet das automatische Setzen höchstens auf den Build von OP.GG.
+const WEB_WAIT: Duration = Duration::from_secs(5);
+
+/// Rolle aus der Championauswahl (TOP … UTILITY) als Zahl wie in `BuildSample::p`.
+fn role_of(position: &str) -> Option<u8> {
+    ["TOP", "JUNGLE", "MIDDLE", "BOTTOM", "UTILITY"].iter().position(|p| *p == position).map(|i| i as u8)
+}
+
 pub struct Monitor {
     shared: Arc<Mutex<Shared>>,
     api: Arc<RwLock<Api>>,
@@ -263,6 +271,8 @@ pub struct Monitor {
     /// Spieler, deren ganzes Profil gezeigt wird (mehr Spiele laden).
     deep: HashSet<String>,
     items_missing: bool,
+    /// Stand von OP.GG, mit dem der gezeigte Build zuletzt berechnet wurde.
+    web_gen: usize,
     /// Auto-Pick/Ban: je Aktion der vorgemerkte Champion (−1 = selbst gewählt) und seit wann.
     cs_hovered: HashMap<i64, (i64, Instant)>,
     cs_locked: HashSet<i64>,
@@ -307,6 +317,7 @@ impl Monitor {
             requested: HashSet::new(),
             deep: HashSet::new(),
             items_missing: false,
+            web_gen: 0,
             cs_hovered: HashMap::new(),
             cs_locked: HashSet::new(),
             cs_noted: HashSet::new(),
@@ -793,10 +804,11 @@ impl Monitor {
             st.preview = hovering || !locked;
             s.build = Some(st);
         }
+        self.refresh_from_web();
         // Fehlten beim Setzen noch Item-Daten (z. B. weil die Mitspieler-Statistik
         // noch lud), den Item-Build nachreichen, sobald Daten da sind.
         if locked && self.applied_for.as_ref() == Some(&key) && self.items_missing && (self.settings.auto_items) {
-            let plan = self.recommend_for(my_champ, &group);
+            let plan = self.recommend_for(my_champ, &group, &my_pos);
             if !plan.is_empty() {
                 self.items_missing = false;
                 let res = builds::apply_items(api.as_ref(), &plan, &self.settings.item_method);
@@ -823,7 +835,9 @@ impl Monitor {
         // Erst setzen, wenn der Champion kurz stabil ist (ARAM: Tauschen).
         match &self.pending_apply {
             Some((c, p, since)) if *c == my_champ && *p == my_pos => {
-                if since.elapsed().as_secs_f32() * self.speed as f32 >= APPLY_SETTLE {
+                // lädt OP.GG den Build gerade noch, kurz darauf warten
+                let loading = since.elapsed() < WEB_WAIT && crate::webbuilds::pending(my_champ, &group, role_of(&my_pos));
+                if !loading && since.elapsed().as_secs_f32() * self.speed as f32 >= APPLY_SETTLE {
                     self.pending_apply = None;
                     self.apply_build(my_champ, &my_pos, &group, false);
                 }
@@ -903,14 +917,53 @@ impl Monitor {
     fn plan_build(&self, api: &Api, champ: i64, position: &str, group: &str) -> BuildState {
         let map = { let m = self.shared.lock().unwrap().map_id; if m > 0 { m } else { builds::map_for_group(group) } };
         let runes = builds::recommended_runes(api.as_ref(), champ, position, map);
-        let items = Some(self.recommend_for(champ, group)).filter(|p| !p.is_empty());
+        let items = Some(self.recommend_for(champ, group, position)).filter(|p| !p.is_empty());
         BuildState { champion: champ, group: group.to_string(), position: position.to_string(), runes, items, ..Default::default() }
     }
 
     /// Item-Empfehlung im gewählten Stil des Champions (sonst Standard).
-    fn recommend_for(&self, champ: i64, group: &str) -> ItemPlan {
+    fn recommend_for(&self, champ: i64, group: &str, position: &str) -> ItemPlan {
         let want = self.settings.build_styles.get(&champ.to_string()).and_then(|k| builds::BuildStyle::from_key(k));
-        self.db.lock().unwrap().recommend_style(champ, group, want)
+        self.db.lock().unwrap().recommend_role(champ, group, role_of(position), want)
+    }
+
+    /// Neue Antwort von OP.GG: den gezeigten Build neu berechnen. War er in der Championauswahl
+    /// schon gesetzt und ist jetzt ein anderer, die Items neu schreiben.
+    fn refresh_from_web(&mut self) {
+        let gen = crate::webbuilds::generation();
+        if gen == self.web_gen {
+            return;
+        }
+        self.web_gen = gen;
+        let Some(b) = self.shared.lock().unwrap().build.clone() else { return };
+        let plan = self.recommend_for(b.champion, &b.group, &b.position);
+        let items = |p: &ItemPlan| -> Vec<i64> { p.core.iter().chain(&p.boots).chain(&p.situational).map(|x| x.id).collect() };
+        if plan.is_empty() || b.items.as_ref().is_some_and(|old| items(old) == items(&plan) && old.source == plan.source) {
+            return;
+        }
+        let mut msg = None;
+        let rewrite = b.applied && !b.info_only && self.settings.auto_items && self.last_phase.as_deref() == Some("ChampSelect");
+        if rewrite && b.items.as_ref().is_none_or(|old| items(old) != items(&plan)) {
+            let api = self.api();
+            msg = Some(match builds::apply_items(api.as_ref(), &plan, &self.settings.item_method) {
+                Ok(m) => (true, format!("{m} (nachgereicht)")),
+                Err(e) => (false, e),
+            });
+            self.items_missing = false;
+        }
+        let mut s = self.shared.lock().unwrap();
+        if let Some((ok, m)) = &msg {
+            if *ok {
+                s.counters.item_builds += 1;
+            }
+            s.push_log(if *ok { format!("✓ {m}") } else { format!("✗ {m}") });
+        }
+        if let Some(bb) = s.build.as_mut().filter(|bb| bb.champion == b.champion) {
+            bb.items = Some(plan);
+            if let Some(m) = msg {
+                bb.messages.push(m);
+            }
+        }
     }
 
     /// Stil wählen: Empfehlung neu berechnen; war der Build schon gesetzt, die Items neu schreiben.
@@ -920,7 +973,7 @@ impl Monitor {
             None => self.settings.build_styles.remove(&champ.to_string()),
         };
         let Some(b) = self.shared.lock().unwrap().build.clone().filter(|b| b.champion == champ) else { return };
-        let plan = Some(self.recommend_for(champ, &b.group)).filter(|p| !p.is_empty());
+        let plan = Some(self.recommend_for(champ, &b.group, &b.position)).filter(|p| !p.is_empty());
         let mut msg = None;
         if b.applied && !b.info_only {
             if let Some(p) = &plan {
@@ -1045,6 +1098,7 @@ impl Monitor {
     // ------------------------------------------------------------------
     fn update_game(&mut self, api: &Api) {
         self.ensure_game_build(api);
+        self.refresh_from_web();
         let (me_puuid, me_name) = { let s = self.shared.lock().unwrap(); (s.me_puuid.clone(), s.me_name.clone()) };
         // Aufstellung aus der Gameflow-Sitzung (puuid + Champion aller 10). Zu Spielbeginn
         // fehlen dort manchmal noch Spieler, und Namen sind oft leer: deshalb wird sie
@@ -1256,10 +1310,11 @@ pub const HARVEST_PAUSE_MS: u64 = 200;
 pub const HARVEST_PER_PLAYER: usize = 12;
 
 /// Spiele, deren Builds in die Statistik passen: ARAM: Mayhem, ARAM, Arena und die normalen
-/// Kluft-Warteschlangen (keine Sondermodi wie URF, keine Bot-Spiele).
+/// Kluft-Warteschlangen (keine Bot-Spiele), dazu URF, Nexus Blitz und Mayhem Classic.
 pub fn harvestable(queue: i64, mode: &str) -> bool {
     match builds::mode_group(queue, mode) {
         "SR" => matches!(queue, 400 | 420 | 430 | 440 | 490),
+        "DOOM" => false,
         _ => true,
     }
 }

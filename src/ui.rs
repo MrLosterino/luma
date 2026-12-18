@@ -137,6 +137,10 @@ pub struct DrawStats {
     pub champ_modes: usize,
     pub champ_meta: bool,
     pub champ_offmeta: usize,
+    /// Champion-Seite: Rollen-Reiter, Runenseiten und weitere Builds von OP.GG.
+    pub champ_lanes: usize,
+    pub champ_runes: usize,
+    pub champ_variants: usize,
     /// Champion-Liste: Modus-Filter-Knöpfe, Kacheln mit Stufe, Stufen-Abschnitte (wie eine Tier-Liste).
     pub champ_pills: usize,
     /// Sortier-Knöpfe und ob die ersten Kacheln wirklich nach Stufe sortiert sind.
@@ -314,6 +318,8 @@ impl App {
     pub fn new(ctx: &egui::Context, shared: Arc<Mutex<Shared>>, tx: Sender<Cmd>, settings: Settings, screenshot: Option<PathBuf>) -> Self {
         setup_style(ctx);
         let settings_auto_launch = settings.auto_launch && !settings.demo;
+        let redraw = ctx.clone();
+        crate::webbuilds::on_change(move || redraw.request_repaint());
         let shot_toasts = screenshot.is_some() && std::env::var("LUMA_SHOT_TOAST").as_deref() == Ok("1");
         Self {
             shared,
@@ -1958,14 +1964,15 @@ impl App {
                 "KIWI" => 0,
                 "ARAM" => 1,
                 "ARENA" => 3,
-                _ => 2,
+                "SR" => 2,
+                _ => continue,
             }] += 1;
         }
         let c = &s.counters;
         let split = format!("Mayhem {} · ARAM {} · {} {} · Arena {}", thousands(groups[0] as i64), thousands(groups[1] as i64), tr("Kluft"), thousands(groups[2] as i64), thousands(groups[3] as i64));
         // (Symbol, Zahl, Einheit, Titel, Text)
         let rows: [(Icon, Option<i64>, &str, &str, String); 5] = [
-            (Icon::Build, Some(s.item_samples as i64), "Builds", "Items aus echten Spielen", format!("{} {split}", tr("Kern in Kaufreihenfolge, Stiefel und 3 situative Items."))),
+            (Icon::Build, Some(s.item_samples as i64), "eigene Builds", "Items aus echten Spielen", format!("{} {split}", tr("Von OP.GG zum aktuellen Patch, ergänzt durch die Spiele, die LUMA selbst gesehen hat:"))),
             (Icon::Tier, Some(c.rune_pages as i64), "Seiten gesetzt", "Runen & Zauber", tr("Riots eigene Empfehlung für Champion, Rolle und Karte – immer zum aktuellen Patch.")),
             (Icon::Sword, None, "", "Build-Stile", tr("Der Standard bleibt sichtbar; einen anderen Stil wählst du je Champion per Klick.")),
             (Icon::Augment, Some(c.harvested_games as i64), "ganze Mayhem-Spiele", "Augmente", tr("Alle zehn Spieler je Spiel; seltene Champions ergänzt durch ähnliche (≈).")),
@@ -2149,6 +2156,11 @@ impl App {
                 });
             });
             changed |= setting_toggle(ui, "Aktuelle Runenseite ersetzen, wenn kein Platz frei ist", &mut self.settings.rune_overwrite_current);
+            if setting_toggle(ui, "Builds und Champion-Zahlen von OP.GG laden", &mut self.settings.web_builds) {
+                crate::webbuilds::set_enabled(self.settings.web_builds);
+                changed = true;
+            }
+            ui.label(rt("Damit hat jeder Champion in jedem Modus einen Build. Übertragen wird nur, welcher Champion gefragt ist.").size(11.5).color(MUTED));
         });
         ui.add_space(10.0);
         card(ui, |ui| {
@@ -2666,6 +2678,20 @@ pub fn toggle(ui: &mut Ui, on: &mut bool) -> egui::Response {
     resp
 }
 
+/// Unter so vielen Spielen sagt eine Siegquote in den Champion-Listen wenig: grau statt farbig.
+pub(crate) const SURE_GAMES: u32 = 30;
+
+/// Farbe einer Siegquote, die auf `games` Spielen beruht.
+fn wr_color_n(wr: f32, games: u32) -> Color32 {
+    if games < SURE_GAMES { SUB } else { wr_color(wr) }
+}
+
+/// Tooltip eines Items: Name, dazu Spiele und Siegquote, wenn es welche gibt.
+fn item_tip(p: &crate::builds::ItemPick) -> String {
+    let name = ddragon::item_name(p.id);
+    if p.games > 0.0 { format!("{name}\n{:.0} Spiele · {:.0}% Siegquote", p.games, p.winrate()) } else { name }
+}
+
 fn wr_color(wr: f32) -> Color32 {
     if wr >= 60.0 {
         GOOD
@@ -2722,12 +2748,24 @@ fn since(t: Instant) -> String {
 }
 
 /// 12345 → "12.345"
-fn thousands(n: i64) -> String {
+/// Kurze Zahl für enge Stellen: 950, 9.421, 47k, 1,2M.
+pub(crate) fn short_count(n: u32) -> String {
+    match n {
+        0..=9_999 => thousands(n as i64),
+        10_000..=999_999 => format!("{}k", (n + 500) / 1000),
+        _ => {
+            let t = format!("{:.1}M", n as f64 / 1e6);
+            if crate::i18n::is_en() { t } else { t.replace('.', ",") }
+        }
+    }
+}
+
+pub(crate) fn thousands(n: i64) -> String {
     let s = n.abs().to_string();
     let mut out = String::new();
     for (i, ch) in s.chars().enumerate() {
         if i > 0 && (s.len() - i) % 3 == 0 {
-            out.push('.');
+            out.push(if crate::i18n::is_en() { ',' } else { '.' });
         }
         out.push(ch);
     }

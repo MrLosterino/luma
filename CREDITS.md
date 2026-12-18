@@ -4,7 +4,8 @@
 - Blitz's native module `resources/binaries/blitz_core.node` was decompiled (Deep mode). Its client-detection rules (process search, reading the command line, listening port, 1-second watcher) were rewritten in our own Rust code (`winproc.rs`); no bytes from it are included.
 - From Blitz we otherwise only studied *how* it works (its item-file format in `items.js`, how it finds the client connection). These rules were rewritten here.
 - Game data and pictures (champions, champion splash pictures in the Live banner, in the profile and champion headers and, strongly blurred, behind the pages, items, runes, summoner spells, profile icons; German or English names) are downloaded at runtime from **Riot Games Data Dragon** (`ddragon.leagueoflegends.com`) and cached on your computer. They belong to Riot Games.
-- Runes and summoner spells come from the recommendation of your own League client.
+- Builds, champion numbers and the ARAM: Mayhem tier order (from 3.8.0) come from **OP.GG** (`lol-api-champion.op.gg` and the public pages `aram-mayhem`, `aram-mayhem-classic` and `doom-bots` under `op.gg/lol/modes`). They are loaded at runtime one by one, only when needed, kept on your computer for a day and not shipped with LUMA. No OP.GG pictures, texts or code are used; LUMA names OP.GG wherever its numbers are shown.
+- Runes and summoner spells that LUMA sets come from the recommendation of your own League client.
 - Item data: your own games and, if present, your own LUMA data (`%APPDATA%\LUMA\item_builds.json`), plus your community server, read only.
 - The calculation rules (item score, thresholds, remake limit) were adopted from your own LUMA copy ("Blitz Clone – Überarbeitet 2.0").
 - Libraries: eframe/egui (MIT/Apache-2.0), ureq, native-tls, serde, serde_json, image.
@@ -14,7 +15,7 @@
 - Build tool: `ico` (MIT) writes the program symbol.
 - Augment names and pictures and TFT items come from **CommunityDragon** (`raw.communitydragon.org`, a community project that publishes Riot's game files) and are cached on your computer. They belong to Riot Games.
 - The News page reads the public German patch notes from **leagueoflegends.com** at runtime and links to the original; nothing is stored beyond the session.
-- Tier list and augment pages follow the list of functions of Blitz's tier list and of your own LUMA augment page (reference pictures); their numbers come only from LUMA's own and your community data.
+- Tier list and augment pages follow the list of functions of Blitz's tier list and of your own LUMA augment page (reference pictures); their numbers come from OP.GG (champions, from 3.8.0), LUMA's own games and your community data.
 - The installer `LUMA-Setup.exe` is LUMA's own (Rust + egui); shortcuts are made with Windows' own WScript.Shell, the Apps entry with Windows' `reg` tool.
 - Typeface: **Barlow** and **Barlow Condensed**, Copyright 2017 The Barlow Project Authors, SIL Open Font License 1.1 (`assets/fonts/OFL.txt`).
 - The look follows the person's own PDF "UI-Libraries-Guide". The ideas of Sonner, cmdk and NumberFlow named there (stacked messages, quick search, rolling numbers) were rebuilt in our own Rust code; no code from them is included.

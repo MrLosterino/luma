@@ -508,10 +508,15 @@ pub fn queue_name(queue: i64, mode: &str) -> String {
 
 pub fn mode_name(mode: &str) -> String {
     match mode.to_uppercase().as_str() {
-        "CLASSIC" => "Kluft der Beschwörer".into(),
+        "CLASSIC" | "SR" => "Kluft der Beschwörer".into(),
         "ARAM" => "ARAM".into(),
-        "KIWI" | "KIWI_JADE" => "ARAM: Mayhem".into(),
-        "CHERRY" => "Arena".into(),
+        "KIWI" => "ARAM: Mayhem".into(),
+        "KIWI_JADE" | "KIWIC" => "ARAM: Mayhem Classic".into(),
+        "NEXUSBLITZ" | "NEXUS" => "Nexus Blitz".into(),
+        "ONEFORALL" => "One for All".into(),
+        "ULTBOOK" => "Ultimate Spellbook".into(),
+        "BRAWL" => "Brawl".into(),
+        "CHERRY" | "ARENA" => "Arena".into(),
         "URF" => "URF".into(),
         "" => "–".into(),
         other => other.to_string(),

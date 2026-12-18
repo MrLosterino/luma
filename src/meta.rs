@@ -3,8 +3,10 @@
 //!
 //! Datenquellen (alle lokal): jedes Spiel, das LUMA sieht (eigene Spiele und
 //! die letzten Spiele aller Mitspieler und gesuchten Spieler), die übernommenen
-//! LUMA-Daten und – falls eingerichtet – der eigene Community-Server. Es gibt
-//! keine fremden Statistik-Server; die Listen werden mit jedem Spiel genauer.
+//! LUMA-Daten und – falls eingerichtet – der eigene Community-Server. Für die
+//! Tier-Listen gehen die Zahlen von OP.GG vor (`webbuilds`), wenn sie geladen sind:
+//! sie beruhen auf Millionen Spielen. ARAM: Mayhem hat dort nur den Platz je
+//! Champion; Spiele und Siegquote kommen dann weiter aus den eigenen Daten.
 
 use crate::builds::ItemDb;
 use std::collections::HashMap;
@@ -30,8 +32,24 @@ pub const MIN_AUGMENT_GAMES: u32 = 1;
 /// Glättung der Augment-Siegquote zur Siegquote des Champions (Spiele).
 pub const AUGMENT_PRIOR: f64 = 4.0;
 
-/// Modi der Tier-Liste: (Modusgruppe, Name).
-pub const MODES: [(&str, &str); 4] = [("SR", "Kluft (Normal & Ranked)"), ("ARAM", "ARAM"), ("KIWI", "ARAM: Mayhem"), ("ARENA", "Arena")];
+/// Modi der Tier-Liste: (Modusgruppe, Name). Die ersten `MAIN_MODES` laufen immer, die übrigen
+/// sind Sondermodi, die es nur zeitweise gibt (ihre Zahlen können von einem älteren Patch sein).
+pub const MODES: [(&str, &str); 8] = [
+    ("SR", "Kluft (Normal & Ranked)"),
+    ("ARAM", "ARAM"),
+    ("KIWI", "ARAM: Mayhem"),
+    ("ARENA", "Arena"),
+    ("URF", "URF"),
+    ("KIWIC", "Mayhem Classic"),
+    ("NEXUS", "Nexus Blitz"),
+    ("DOOM", "Doom-Bots"),
+];
+pub const MAIN_MODES: usize = 4;
+
+/// Spieler je Spiel (für die Pickrate).
+pub fn players(group: &str) -> f32 {
+    if group == "ARENA" { 18.0 } else { 10.0 }
+}
 
 #[derive(Clone, Debug)]
 pub struct TierRow {
@@ -44,6 +62,8 @@ pub struct TierRow {
     pub tier: usize,
     /// Hauptrolle auf der Kluft (Liste „alle Rollen“), aus der die Stufe stammt.
     pub role: Option<u8>,
+    /// Platz bei OP.GG in Modi, zu denen es dort keine Zahlen gibt (sonst 0).
+    pub place: u32,
 }
 
 impl TierRow {
@@ -63,6 +83,14 @@ pub struct TierList {
 
 /// Spiele und Siege je Champion für eine Modusgruppe (und optional eine Rolle).
 pub fn champion_counts(db: &ItemDb, group: &str, role: Option<u8>) -> (HashMap<i64, (u32, u32)>, String) {
+    if let Some(o) = crate::webbuilds::overview(group).filter(|o| o.has_numbers()) {
+        let counts: HashMap<i64, (u32, u32)> = match role {
+            None => o.rows.iter().map(|r| (r.champion, (r.games, r.wins))).collect(),
+            Some(x) => o.rows.iter().filter_map(|r| r.roles.iter().find(|y| y.role == x).map(|y| (r.champion, (y.games, y.wins)))).collect(),
+        };
+        let total: i64 = counts.values().map(|v| v.0 as i64).sum();
+        return (counts, format!("OP.GG: {} Spieler-Spiele (Patch {})", crate::ui::thousands(total), o.version));
+    }
     let mut own: HashMap<i64, (u32, u32)> = HashMap::new();
     for s in db.samples.iter().filter(|s| s.g == group && role.is_none_or(|r| s.p == Some(r))) {
         let e = own.entry(s.c).or_default();
@@ -136,7 +164,7 @@ fn rank(counts: HashMap<i64, (u32, u32)>, source: String) -> TierList {
         .map(|(champion, games, wins)| {
             let wr = (wins as f64 + PRIOR_GAMES * mean) / (games as f64 + PRIOR_GAMES) * 100.0;
             let pop = (games as f64 / avg.max(1.0)).log2().clamp(-1.5, 1.5) * PICK_WEIGHT;
-            TierRow { champion, games, wins, score: wr + pop, tier: 0, role: None }
+            TierRow { champion, games, wins, score: wr + pop, tier: 0, role: None, place: 0 }
         })
         .collect();
     rows.sort_by(|a, b| b.score.total_cmp(&a.score).then(b.games.cmp(&a.games)).then(a.champion.cmp(&b.champion)));
@@ -149,6 +177,22 @@ fn rank(counts: HashMap<i64, (u32, u32)>, source: String) -> TierList {
 
 pub fn tier_list(db: &ItemDb, group: &str, role: Option<u8>) -> TierList {
     let (counts, source) = champion_counts(db, group, role);
+    // Nur ein Platz je Champion (ARAM: Mayhem): Stufen danach, Zahlen aus den eigenen Spielen
+    if let Some(o) = crate::webbuilds::overview(group).filter(|o| !o.has_numbers() && !o.rows.is_empty()) {
+        let mut list = rank(counts.clone(), String::new());
+        let n = o.rows.len();
+        list.rows = o
+            .rows
+            .iter()
+            .enumerate()
+            .map(|(i, r)| {
+                let (games, wins) = counts.get(&r.champion).copied().unwrap_or((0, 0));
+                TierRow { champion: r.champion, games, wins, score: (n - i) as f64, tier: tier_for_rank(i, n), role: None, place: i as u32 + 1 }
+            })
+            .collect();
+        list.source = if counts.is_empty() { format!("Stufen von OP.GG (Patch {})", o.version) } else { format!("Stufen von OP.GG (Patch {}) + {source}", o.version) };
+        return list;
+    }
     let mut list = rank(counts, source);
     if role.is_some() {
         for r in list.rows.iter_mut() {
@@ -212,7 +256,7 @@ fn augment_table(db: &ItemDb) -> (HashMap<i64, HashMap<i64, Gw>>, HashMap<i64, G
     let mut per: HashMap<i64, HashMap<i64, Gw>> = HashMap::new();
     let mut champs: HashMap<i64, Gw> = HashMap::new();
     let mut used = [false; 3];
-    for s in db.samples.iter().filter(|s| s.g == "KIWI") {
+    for s in db.samples.iter().filter(|s| s.g == "KIWI" || s.g == "KIWIC") {
         let e = champs.entry(s.c).or_default();
         e.0 += 1;
         e.1 += s.w as u32;
@@ -337,7 +381,7 @@ pub fn augments_for(db: &ItemDb, champ: i64) -> (Vec<AugmentPick>, u32, String) 
 /// Champions mit Augment-Daten (meiste Spiele zuerst).
 pub fn augment_champions(db: &ItemDb) -> Vec<(i64, u32)> {
     let mut m: HashMap<i64, u32> = HashMap::new();
-    for s in db.samples.iter().filter(|s| s.g == "KIWI" && !s.a.is_empty()) {
+    for s in db.samples.iter().filter(|s| (s.g == "KIWI" || s.g == "KIWIC") && !s.a.is_empty()) {
         *m.entry(s.c).or_default() += 1;
     }
     for (c, a) in &db.luma_augments {

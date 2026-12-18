@@ -1499,9 +1499,9 @@
     {
       "name": "champion page players per game for pick rate",
       "group": "champions",
-      "value": 10,
+      "value": "10 (Arena 18)",
       "unit": "players",
-      "estimated": true
+      "source": "meta.rs players(); checked against OP.GG games and pick rates"
     },
     {
       "name": "off-meta build min games",
@@ -1866,6 +1866,114 @@
       "value": "260 and 620 / 0.82",
       "unit": "stiffness / damping",
       "source": "LUMA 3.7.0; motion.rs elastic()",
+      "estimated": true
+    },
+    {
+      "name": "external build source",
+      "group": "builds",
+      "value": "OP.GG (Kluft per role, ARAM, Arena, ARAM: Mayhem, URF, Nexus Blitz, Mayhem Classic, Doom-Bots)",
+      "source": "LUMA 3.8.0; webbuilds.rs; person: load builds from other websites"
+    },
+    {
+      "name": "external build keep time",
+      "group": "builds",
+      "value": 24,
+      "unit": "h",
+      "source": "webbuilds.rs MAX_AGE_H",
+      "estimated": true
+    },
+    {
+      "name": "external build retry after error",
+      "group": "builds",
+      "value": 120,
+      "unit": "s",
+      "source": "webbuilds.rs RETRY_S",
+      "estimated": true
+    },
+    {
+      "name": "external build pause between requests",
+      "group": "builds",
+      "value": 250,
+      "unit": "ms",
+      "source": "webbuilds.rs PAUSE_MS",
+      "estimated": true
+    },
+    {
+      "name": "external build wait at lock-in",
+      "group": "builds",
+      "value": 5,
+      "unit": "s",
+      "source": "monitor.rs WEB_WAIT",
+      "estimated": true
+    },
+    {
+      "name": "role build minimum games",
+      "group": "builds",
+      "value": 30,
+      "unit": "games",
+      "source": "webbuilds.rs THIN_ROLE_GAMES",
+      "estimated": true
+    },
+    {
+      "name": "own Mayhem games before own build counts",
+      "group": "builds",
+      "value": 30,
+      "unit": "games",
+      "source": "builds.rs OWN_MAYHEM_ENOUGH",
+      "estimated": true
+    },
+    {
+      "name": "external other style min games",
+      "group": "builds",
+      "value": 20,
+      "unit": "games",
+      "source": "builds.rs WEB_STYLE_GAMES",
+      "estimated": true
+    },
+    {
+      "name": "external other style min share",
+      "group": "builds",
+      "value": 2,
+      "unit": "%",
+      "source": "builds.rs WEB_STYLE_SHARE",
+      "estimated": true
+    },
+    {
+      "name": "further popular builds max",
+      "group": "champions",
+      "value": 8,
+      "unit": "builds",
+      "source": "builds.rs VARIANTS",
+      "estimated": true
+    },
+    {
+      "name": "further popular builds min games",
+      "group": "champions",
+      "value": 10,
+      "unit": "games",
+      "source": "builds.rs VARIANT_GAMES",
+      "estimated": true
+    },
+    {
+      "name": "coloured win rate min games",
+      "group": "champions",
+      "value": 30,
+      "unit": "games",
+      "source": "ui.rs SURE_GAMES",
+      "estimated": true
+    },
+    {
+      "name": "modes with builds",
+      "group": "modes",
+      "value": "4 permanent + 4 special",
+      "source": "meta.rs MODES; person: builds for all modes"
+    },
+    {
+      "name": "special mode tab height",
+      "group": "champions",
+      "value": 40,
+      "unit": "px",
+      "source": "champs.rs champ_detail",
       "estimated": true
     }
   ]

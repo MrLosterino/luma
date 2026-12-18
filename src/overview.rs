@@ -27,7 +27,7 @@ impl App {
         let group = b.group.as_str();
         // Was neben dem Build steht: Mayhem → Augmente, Kluft → Runen & Zauber, sonst nichts
         let side: Option<u8> = match group {
-            "KIWI" => Some(0),
+            "KIWI" | "KIWIC" => Some(0),
             "SR" => Some(1),
             _ => None,
         };
@@ -177,6 +177,7 @@ impl App {
                 let champ = ddragon::champion_name(b.champion);
                 let mut foot = match plan.style {
                     Some(st) if plan.custom_style() => tr(format!("{:.0} Spiele mit {}-Build auf {champ}", plan.style_games, tr(st.label()))),
+                    _ if plan.web => tr(&plan.source),
                     _ => format!("{} Spiele auf {champ}", plan.games),
                 };
                 if plan.similar {
@@ -206,7 +207,12 @@ impl App {
                 let lag = 0.18 * i as f32;
                 let t = (t0 * (1.0 + lag) - lag).clamp(0.0, 1.0);
                 let label = tr(o.style.label());
-                let sub = if standard { format!("{} · {:.0} %", tr("Standard"), o.winrate()) } else { format!("{:.0} %", o.winrate()) };
+                let sub = match (standard, o.games > 0.0) {
+                    (true, true) => format!("{} · {:.0} %", tr("Standard"), o.winrate()),
+                    (true, false) => tr("Standard"),
+                    (false, true) => format!("{:.0} %", o.winrate()),
+                    (false, false) => String::new(),
+                };
                 let g1 = ui.painter().layout_no_wrap(label.clone(), bold(13.0), TEXT);
                 let g2 = ui.painter().layout_no_wrap(sub.clone(), FontId::proportional(11.0), MUTED);
                 let size = vec2(g1.size().x + g2.size().x + 28.0, 28.0);
@@ -295,10 +301,12 @@ impl App {
                     ui.spacing_mut().item_spacing.y = 4.0;
                     let r = self.item_icon(ui, p.id, icon);
                     let icon_rect = r.rect;
-                    r.on_hover_text(tr(format!("{}\n{:.0} Spiele · {:.0}% Siegquote", ddragon::item_name(p.id), p.games, p.winrate())));
+                    r.on_hover_text(tr(item_tip(p)));
                     step_number(ui.painter(), icon_rect, i + 1);
                     ui.add(egui::Label::new(rt(ddragon::item_name(p.id)).size(11.5).color(SUB)).wrap());
-                    ui.label(rt(format!("{:.0} %", p.winrate())).size(10.5).color(wr_color(p.winrate() as f32)));
+                    if p.games > 0.0 {
+                        ui.label(rt(format!("{:.0} %", p.winrate())).size(10.5).color(wr_color_n(p.winrate() as f32, p.games as u32)));
+                    }
                 });
             }
         });
@@ -316,11 +324,17 @@ impl App {
                     ui.set_width(w);
                     ui.spacing_mut().item_spacing.x = 8.0;
                     let r = self.item_icon(ui, p.id, 32.0);
-                    r.on_hover_text(tr(format!("{}\n{:.0} Spiele · {:.0}% Siegquote", ddragon::item_name(p.id), p.games, p.winrate())));
+                    r.on_hover_text(tr(item_tip(p)));
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 0.0;
+                        if p.games <= 0.0 {
+                            // ohne Zahlen steht der Name mittig neben dem Bild
+                            ui.add_space(8.0);
+                        }
                         fit_label(ui, &ddragon::item_name(p.id), 12.0, TEXT);
-                        ui.label(rt(format!("{:.0} % · {:.0} Sp.", p.winrate(), p.games)).size(10.5).color(wr_color(p.winrate() as f32)));
+                        if p.games > 0.0 {
+                            ui.label(rt(format!("{:.0} % · {:.0} Sp.", p.winrate(), p.games)).size(10.5).color(wr_color_n(p.winrate() as f32, p.games as u32)));
+                        }
                     });
                 });
             }
@@ -516,6 +530,10 @@ impl App {
 fn group_label(group: &str) -> &'static str {
     match group {
         "KIWI" => "ARAM: Mayhem",
+        "KIWIC" => "ARAM: Mayhem Classic",
+        "URF" => "URF",
+        "NEXUS" => "Nexus Blitz",
+        "DOOM" => "Doom-Bots",
         "ARAM" => "ARAM",
         "ARENA" => "Arena",
         _ => "Kluft der Beschwörer",

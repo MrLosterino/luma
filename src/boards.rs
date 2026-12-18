@@ -315,6 +315,7 @@ impl App {
             (if sort.desc { o.reverse() } else { o }).then(ia.cmp(ib))
         });
         let mut click = None;
+        let per_game = meta::players(meta::MODES[self.meta.tier_mode.min(meta::MODES.len() - 1)].0);
         card(ui, |ui| {
             ui.set_width(ui.available_width());
             let w = ui.available_width();
@@ -353,9 +354,15 @@ impl App {
                                 let (b, _) = ui.allocate_exact_size(vec2(26.0, 26.0), Sense::hover());
                                 pages::tier_badge(ui.painter(), b, r.tier);
                             });
-                            row.col(|ui| rate_cell(ui, r.winrate() as f32));
-                            row.col(|ui| value_cell(ui, r.games.to_string(), SUB));
-                            row.col(|ui| value_cell(ui, if samples > 0 { format!("{:.1} %", r.games as f32 * 1000.0 / samples as f32) } else { "–".into() }, SUB));
+                            row.col(|ui| {
+                                if r.games > 0 {
+                                    rate_cell(ui, r.winrate() as f32);
+                                } else {
+                                    value_cell(ui, "–".into(), MUTED);
+                                }
+                            });
+                            row.col(|ui| value_cell(ui, if r.games > 0 { thousands(r.games as i64) } else { "–".into() }, SUB));
+                            row.col(|ui| value_cell(ui, if samples > 0 && r.games > 0 { format!("{:.1} %", r.games as f32 * 100.0 * per_game / samples as f32) } else { "–".into() }, SUB));
                             row.col(|ui| {
                                 if let Some(ro) = r.role.filter(|_| roles) {
                                     value_cell(ui, tr(meta::ROLE_NAMES[ro as usize % 5]), MUTED);
