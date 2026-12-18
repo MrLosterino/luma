@@ -37,6 +37,7 @@ enum Act {
     ApplyBuild,
     Collapse,
     Language,
+    Refresh,
 }
 
 struct Row {
@@ -99,6 +100,7 @@ impl App {
             (Act::AutoAccept, Icon::Live, tr("Spiele automatisch annehmen"), on(self.settings.auto_accept)),
             (Act::Collapse, Icon::Sidebar, tr(if self.settings.nav_collapsed { "Seitenleiste ausklappen" } else { "Seitenleiste einklappen" }), tr("Strg B")),
             (Act::Language, Icon::Language, if crate::i18n::is_en() { "Auf Deutsch umstellen".into() } else { "Switch to English".into() }, String::new()),
+            (Act::Refresh, Icon::Bolt, tr("Spieldaten jetzt aktualisieren"), format!("Patch {}", ddragon::version())),
         ];
         if s.build.as_ref().is_some_and(|b| !b.info_only) {
             actions.insert(0, (Act::ApplyBuild, Icon::Build, tr("Runen und Items jetzt setzen"), String::new()));
@@ -257,6 +259,10 @@ impl App {
                 self.save_settings();
             }
             Act::ApplyBuild => self.send(Cmd::ApplyBuild),
+            Act::Refresh => {
+                crate::freshen::request_now();
+                self.page = Page::Settings;
+            }
             Act::Collapse => {
                 self.settings.nav_collapsed = !self.settings.nav_collapsed;
                 self.save_settings();

@@ -10,6 +10,7 @@ mod champselect;
 mod checks;
 mod ddragon;
 mod find;
+mod freshen;
 mod gamedata;
 mod history;
 mod i18n;
@@ -102,7 +103,8 @@ fn main() {
     i18n::set_language(&std::env::var("LUMA_LANG").unwrap_or_else(|_| settings::Settings::load_quiet().language));
     // Spieldaten (Namen, Bilder) im Hintergrund laden; bis dahin gibt es eingebaute Daten.
     std::thread::spawn(ddragon::load_blocking);
-    std::thread::spawn(gamedata::load_blocking);
+    let running_update = args.screenshot.is_none() && args.self_test.is_none() && settings::Settings::load_quiet().keep_fresh;
+    std::thread::spawn(if running_update { gamedata::load_saved } else { gamedata::load_blocking });
 
     // Diagnose: --probe <exe-name> <out.json> testet die Prozess-Erkennung (wie Blitz)
     #[cfg(windows)]
@@ -184,6 +186,7 @@ fn main() {
         }
     }
     webbuilds::set_enabled(settings.web_builds);
+    freshen::configure(settings.keep_fresh, settings.fresh_hours);
     let (speed, start_in_game) = if screenshot.is_some() {
         settings.demo = true;
         // Prüfbild der Seitenleiste: LUMA_SHOT_NAV=collapsed | meta
@@ -227,6 +230,7 @@ fn main() {
             Monitor::new(shared.clone(), settings.clone(), speed, start_in_game).spawn(rx, move || ctx.request_repaint());
             let app = ui::App::new(&cc.egui_ctx, shared, tx, settings, screenshot);
             if !test_run {
+                freshen::start(app.shared_state());
                 // Schließt LUMA, wenn der League-Client beendet wurde.
                 let flag = app.auto_launch_flag();
                 let ctx = cc.egui_ctx.clone();
@@ -738,6 +742,7 @@ fn self_test(out: &PathBuf) -> bool {
         ctx.run_ui(raw(), |ui| app.draw(ui)).textures_delta.clear();
     }
     let update_card = app.drawn.update_card;
+    let fresh_rows = app.drawn.fresh_rows;
     // Design-System (DESIGN.md): Tabelle „So entsteht dein Build“ auf „Champions“, weiter
     // unten Schnellsuche, Meldungs-Stapel, rollende Zahlen, „Spiel gefunden“ und Ruhe bei
     // ausgeschalteten Windows-Animationen.
@@ -935,7 +940,7 @@ fn self_test(out: &PathBuf) -> bool {
         }
         frame_ms.push(format!("{name} {:.2}", t.elapsed().as_secs_f64() * 1000.0 / 30.0));
     }
-    let hud_ok = update_card && check_rows == checks::POINTS.len() && sizes_ok && en_ok && live.overview && live.overview_first && calm_ok && nav_ok && live.status_bar && live.player_rows >= 10 && live.rows_with_stats >= 10 && detail && search_ok && profile_ok && meta_ok && decor_ok && toasts_ok && party_ok && known_rows >= 3 && idle_ok && styles_ok && style_cmd_ok && design_ok && champs_ok && libs_ok;
+    let hud_ok = update_card && fresh_rows == 4 && check_rows == checks::POINTS.len() && sizes_ok && en_ok && live.overview && live.overview_first && calm_ok && nav_ok && live.status_bar && live.player_rows >= 10 && live.rows_with_stats >= 10 && detail && search_ok && profile_ok && meta_ok && decor_ok && toasts_ok && party_ok && known_rows >= 3 && idle_ok && styles_ok && style_cmd_ok && design_ok && champs_ok && libs_ok;
     let hud_detail = format!(
         "Builds von OP.GG {web_detail}; Statusleiste {}, Spielerzeilen {}, davon mit Statistik {}, Build-Karte {}, eingebettete Detailansicht {}, Suchseite (mittig, Spieler-Karten) {:?}, nach „Neue Suche“ {}, Spielersuche gefunden {}, Anzeigetafel-Zeilen {}, anklickbare Spielernamen {}; Profil: Heute-Karte {}, Abschnitte {}, Spielkarten {}, Champion-Karten {}, LP-Diagramm {}, eigene Spiele {}, LP-Punkte {}, ganze Spiele geladen {}; Aktualisieren: Seite blieb stehen {}, Spielkarten währenddessen mind. {}, fertig {}; Meta-Seiten gezeichnet {}, Tier-Liste Champions {}, Augment-Karten {}, TFT-Items {}, News-Blöcke {}, Pick-&-Ban-Listen {}; ruhig (eingeschwungen/nach Pause/nach neuen Daten) Live {:?}, Profil {:?}, Tier {:?}; Seitenleiste (Einträge, eingeklappt) normal {:?}, auf Meta-Seite {:?}, eingeklappt {:?}; Übersicht (gezeichnet, vor den Spielern, Items, Spielerzeilen) bei 1520×940 {:?}, 1360×820 {:?}, 980×620 {:?}; Englisch: Spielerzeilen {}, Übersetzung {}; Selbstprüfung Zeilen {}; Update-Karte {}; Zier-Neuzeichnen im Hintergrund/aktiv {:?}; Kurzmeldungen sichtbar {} / nach 6 s {}; Partys: markierte Zeilen {}, Spieler {}, Gruppen {}; Letztes Spiel {}, Form {}, „Kennst du schon“-Zeilen {}; Symbole Seitenleiste {:?}, Werte-Symbole {}; Startseite (Profilkopf, Letztes Spiel, Heute, Spielkarten) {:?}; Build-Stile: {}; {}; Design (Quellen-Zeilen, Schnellsuche alle/„tier“/per Tastatur geöffnet, rollende Zahlen, „Spiel gefunden“-Feld, Einblendungen+Zier bei „Animationen aus“) {:?}; Champion-Seite: Kacheln {}, Modus-Filter {}, Sortierknöpfe {}, nach Stufe sortiert {} in {} Stufen-Abschnitten, Hinweis „Build aus anderem Modus“ {}, Stufen im Filter {}, Kluft-Rollen (Knöpfe, Champions mit Stufe je Rolle, Stufen S+/S/A/B/C/D in „Alle Rollen“) {:?}, {} mit (Modus-Reiter, Meta-Build, Off-Meta-Builds) {:?}; Suche mit Tippfehlern (von 4) / Tier-Tabelle Zeilen / ziehbare Champions / Reihenfolge nach dem Ziehen {:?}; großes Champion-Bild / Farbstimmung gezeichnet (brauchen geladene Bilder) {:?}; Bildzeit ms: {}",
         live.status_bar, live.player_rows, live.rows_with_stats, live.build_card, detail, search_home, search_back, found.is_some(), board_rows, links,

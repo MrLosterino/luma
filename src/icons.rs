@@ -16,6 +16,8 @@ enum State {
 }
 
 pub struct Icons {
+    /// Nach einem neuen Patch: diese Bilder beim nächsten Zeichnen im Hintergrund erneuern.
+    old: std::collections::HashSet<String>,
     map: HashMap<String, State>,
     queue: Arc<WorkQueue<(String, String)>>,
     rx: Receiver<(String, Option<ColorImage>)>,
@@ -51,6 +53,12 @@ fn decode(bytes: &[u8]) -> Option<ColorImage> {
     Some(ColorImage::from_rgba_unmultiplied(size, img.as_raw()))
 }
 
+/// Liegt das Bild länger auf der Festplatte als der geladene Patch? Dann kann es sich geändert haben.
+fn from_old_patch(path: &std::path::Path) -> bool {
+    let at = std::fs::metadata(path).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok());
+    at.is_some_and(|d| (d.as_millis() as i64) < crate::ddragon::patch_since())
+}
+
 impl Icons {
     pub fn new(ctx: egui::Context) -> Self {
         let (tx, rx): (Sender<(String, Option<ColorImage>)>, _) = channel();
@@ -65,12 +73,13 @@ impl Icons {
                     let path = file_for(&key.replace("mood_", "splash_"));
                     let decode = if key.starts_with("mood_") { soft } else { decode };
                     let mut img = std::fs::read(&path).ok().and_then(|b| decode(&b));
-                    if img.is_none() {
+                    if img.is_none() || (!key.starts_with("mood_") && from_old_patch(&path)) {
                         if let Ok(resp) = agent.get(&url).call() {
                             let mut bytes = Vec::new();
                             if std::io::Read::read_to_end(&mut resp.into_reader(), &mut bytes).is_ok() {
-                                img = decode(&bytes);
-                                if img.is_some() {
+                                // klappt es nicht, bleibt das vorhandene Bild
+                                if let Some(new) = decode(&bytes) {
+                                    img = Some(new);
                                     let _ = std::fs::write(&path, &bytes);
                                 }
                             }
@@ -83,7 +92,7 @@ impl Icons {
                 }
             });
         }
-        Self { map: HashMap::new(), queue, rx }
+        Self { old: Default::default(), map: HashMap::new(), queue, rx }
     }
 
     /// Fertig geladene Bilder übernehmen (einmal pro Bild).
@@ -91,6 +100,7 @@ impl Icons {
         while let Ok((key, img)) = self.rx.try_recv() {
             let state = match img {
                 Some(img) => State::Ready(ctx.load_texture(&key, img, TextureOptions::LINEAR.with_mipmap_mode(Some(egui::TextureFilter::Linear)))),
+                None if matches!(self.map.get(&key), Some(State::Ready(_))) => continue,
                 None => State::Missing,
             };
             self.map.insert(key, state);
@@ -99,7 +109,13 @@ impl Icons {
 
     pub fn get(&mut self, key: &str, url: Option<String>) -> Option<TextureHandle> {
         match self.map.get(key) {
-            Some(State::Ready(t)) => return Some(t.clone()),
+            Some(State::Ready(t)) => {
+                let t = t.clone();
+                if let Some(url) = url.filter(|_| self.old.remove(key)) {
+                    self.queue.push((key.to_string(), url));
+                }
+                return Some(t);
+            }
             Some(_) => return None,
             None => {}
         }
@@ -107,6 +123,12 @@ impl Icons {
         self.map.insert(key.to_string(), State::Loading);
         self.queue.push((key.to_string(), url));
         None
+    }
+
+    /// Neuer Patch: fehlende Bilder noch einmal versuchen, vorhandene erneuern (sie bleiben solange stehen).
+    pub fn renew(&mut self) {
+        self.map.retain(|_, s| !matches!(s, State::Missing));
+        self.old = self.map.iter().filter(|(_, s)| matches!(s, State::Ready(_))).map(|(k, _)| k.clone()).collect();
     }
 
     pub fn pending(&self) -> usize {

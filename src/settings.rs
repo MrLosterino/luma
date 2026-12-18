@@ -75,6 +75,9 @@ pub struct Settings {
     pub mood: bool,
     /// Builds und Champion-Zahlen von OP.GG laden.
     pub web_builds: bool,
+    /// Spieldaten laufend aktualisieren, solange LUMA offen ist, und in welchem Abstand (Stunden).
+    pub keep_fresh: bool,
+    pub fresh_hours: u32,
 }
 
 impl Default for Settings {
@@ -113,6 +116,8 @@ impl Default for Settings {
             build_styles: Default::default(),
             mood: true,
             web_builds: true,
+            keep_fresh: true,
+            fresh_hours: crate::freshen::DEFAULT_HOURS,
         }
     }
 }

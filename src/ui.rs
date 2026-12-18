@@ -80,6 +80,8 @@ pub enum Page {
 pub struct DrawStats {
     /// Update-Karte in den Einstellungen gezeichnet
     pub update_card: bool,
+    /// Zeilen der Karte „Spieldaten“ in den Einstellungen.
+    pub fresh_rows: usize,
     /// Zeilen der Selbstprüfung (Protokoll-Seite)
     pub self_check_rows: usize,
     pub status_bar: bool,
@@ -297,6 +299,9 @@ pub struct App {
     pub updater: crate::update::Updater,
     /// Update-Quelle beim Start schon geprüft.
     update_checked: bool,
+    /// Stand der Spieldaten, zu dem die Bilder gehören.
+    data_epoch: usize,
+    extra_at: Option<(Instant, [i64; 2])>,
     /// Start dieses Fensters (Unix-Sekunden): danach eingespielte Updates melden
     update_since: u64,
     /// Zuletzt nach einem Update von außen (Installer) geschaut
@@ -362,6 +367,8 @@ impl App {
             meta: pages::MetaUi::default(),
             updater: crate::update::Updater::default(),
             update_checked: false,
+            data_epoch: 0,
+            extra_at: None,
             update_since: crate::update::now(),
             update_poll: Instant::now(),
             toasts: Vec::new(),
@@ -463,6 +470,104 @@ impl App {
             }
             _ => {}
         }
+    }
+
+    /// „Spieldaten“: laufende Aktualisierung an/aus, Abstand, Stand der Daten, „Jetzt aktualisieren“.
+    fn fresh_card(&mut self, ui: &mut Ui) -> bool {
+        use crate::freshen;
+        let mut changed = false;
+        let st = freshen::status();
+        card(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(rt("Spieldaten").size(15.0).bold().color(TEXT));
+            changed |= setting_toggle(ui, "Champions, Items, Builds, Ranglisten und Augmente laufend aktualisieren", &mut self.settings.keep_fresh);
+            if self.settings.keep_fresh {
+                row(ui, 32.0, |ui| {
+                    ui.label(rt("Prüfen alle").color(SUB));
+                    let names: Vec<String> = freshen::CHOICES.iter().map(|h| tr(format!("{h} Std"))).collect();
+                    let sel = freshen::CHOICES.iter().position(|h| *h == self.settings.fresh_hours).unwrap_or(2);
+                    if let Some(i) = tabs(ui, "freshhours", &names, sel) {
+                        self.settings.fresh_hours = freshen::CHOICES[i];
+                        changed = true;
+                    }
+                });
+            }
+            ui.label(rt("Beim Start und dann im gewählten Abstand, solange LUMA offen ist. Nach einem neuen Patch wird alles neu geladen. Im Spiel wartet LUMA damit.").size(11.5).color(MUTED));
+            ui.add_space(8.0);
+            // Stand der Daten
+            let now = crate::history::now_ms();
+            let when = |at: i64| match at {
+                0 => "noch nicht geladen".to_string(),
+                t if now - t < 60_000 => "gerade eben".to_string(),
+                t => ago(t),
+            };
+            let (version, champs, items) = ddragon::with(|d| (d.version.clone(), d.champions.len(), d.items.len()));
+            let (augs, tft) = crate::gamedata::with(|e| (e.augments.len(), e.tft.as_ref().map_or(0, |t| t.items.len())));
+            let [aug_at, tft_at] = self.extra_checked();
+            let lists = crate::webbuilds::lists_at();
+            let web = match lists {
+                _ if !self.settings.web_builds => "ausgeschaltet".to_string(),
+                Some((_, n)) => format!("OP.GG · {n} von {} Modi", crate::meta::MODES.len()),
+                None => "OP.GG".to_string(),
+            };
+            let rows = [
+                ("Champions, Items und Runen", format!("Patch {version} · {champs} Champions · {items} Items"), when(ddragon::checked_at())),
+                ("Builds und Ranglisten", web, if self.settings.web_builds { when(lists.map_or(0, |l| l.0)) } else { String::new() }),
+                ("Augmente", format!("{augs} Augmente"), when(aug_at)),
+                ("TFT-Items", format!("{tft} Items"), when(tft_at)),
+            ];
+            for (i, (name, what, at)) in rows.into_iter().enumerate() {
+                if i > 0 {
+                    rule(ui);
+                }
+                self.drawn.fresh_rows += 1;
+                let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 26.0), Sense::hover());
+                let p = ui.painter();
+                p.text(r.left_center(), Align2::LEFT_CENTER, tr(name), FontId::proportional(13.0), TEXT);
+                p.text(pos2(r.left() + 230.0, r.center().y), Align2::LEFT_CENTER, tr(what), FontId::proportional(12.5), SUB);
+                p.text(r.right_center(), Align2::RIGHT_CENTER, tr(at), FontId::proportional(12.5), MUTED);
+            }
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                if st.running {
+                    ui.add(egui::Spinner::new().size(14.0).color(ACCENT));
+                    ui.label(rt("Spieldaten werden aktualisiert …").size(12.5).color(SUB));
+                    return;
+                }
+                if btn(ui, rt("Jetzt aktualisieren").size(12.5), true).clicked() && self.screenshot.is_none() {
+                    freshen::request_now();
+                }
+                let left = (freshen::next_at(&st, self.settings.fresh_hours) - now).max(0);
+                let (line, col) = if st.waiting {
+                    ("Wartet, bis dein Spiel vorbei ist.".to_string(), SUB)
+                } else if st.checked == 0 {
+                    (String::new(), MUTED)
+                } else if !st.ok && !self.settings.keep_fresh {
+                    ("Nicht alle Spieldaten waren erreichbar".to_string(), GOLD)
+                } else if !st.ok {
+                    ("Nicht alles war erreichbar – LUMA versucht es gleich noch einmal.".to_string(), GOLD)
+                } else if !self.settings.keep_fresh {
+                    ("✓ Alles aktuell".to_string(), GOOD)
+                } else if left < 3_600_000 {
+                    (format!("✓ Alles aktuell – nächste Prüfung in {} min", left / 60_000 + 1), GOOD)
+                } else {
+                    (format!("✓ Alles aktuell – nächste Prüfung in {} Std", (left + 1_800_000) / 3_600_000), GOOD)
+                };
+                ui.label(rt(line).size(12.5).color(col));
+            });
+        });
+        if changed {
+            freshen::configure(self.settings.keep_fresh, self.settings.fresh_hours);
+        }
+        changed
+    }
+
+    /// Wann Augmente und TFT-Items zuletzt geprüft wurden (höchstens jede Sekunde nachgesehen).
+    fn extra_checked(&mut self) -> [i64; 2] {
+        if self.extra_at.as_ref().is_none_or(|(t, _)| t.elapsed().as_secs() >= 1) {
+            self.extra_at = Some((Instant::now(), crate::gamedata::checked_at()));
+        }
+        self.extra_at.map_or([0; 2], |e| e.1)
     }
 
     /// Einstellungen → Updates.
@@ -573,6 +678,9 @@ impl App {
         smooth * t
     }
 
+    pub fn shared_state(&self) -> Arc<Mutex<Shared>> {
+        self.shared.clone()
+    }
     pub fn close_flag(&self) -> Arc<AtomicBool> {
         self.close.clone()
     }
@@ -658,6 +766,14 @@ impl App {
     pub fn draw(&mut self, root: &mut Ui) {
         let ctx = root.ctx().clone();
         self.icons.poll(&ctx);
+        if self.data_epoch != ddragon::epoch() {
+            // neuer Patch geladen: Bilder erneuern, Patchnotizen neu holen
+            if self.data_epoch > 0 {
+                self.meta.reset_language();
+            }
+            self.data_epoch = ddragon::epoch();
+            self.icons.renew();
+        }
         self.drawn = DrawStats::default();
         self.update_tick(&ctx);
         let focused = ctx.input(|i| i.viewport().focused.unwrap_or(i.focused));
@@ -2086,6 +2202,8 @@ impl App {
         });
         ui.add_space(10.0);
         changed |= self.update_card(ui);
+        ui.add_space(10.0);
+        changed |= self.fresh_card(ui);
         ui.add_space(10.0);
         card(ui, |ui| {
             ui.set_width(ui.available_width());

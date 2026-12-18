@@ -18,13 +18,13 @@ use serde_json::Value;
 use std::collections::{HashMap, VecDeque};
 use std::io::Read;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, Once, OnceLock};
 use std::time::{Duration, Instant};
 
 const API: &str = "https://lol-api-champion.op.gg/api/global/champions";
 const PAGES: &str = "https://op.gg/lol/modes";
-/// So lange gilt eine geladene Antwort; danach wird sie beim nächsten Bedarf erneuert.
+/// So lange gilt eine geladene Antwort, wenn die laufende Aktualisierung aus ist (sonst deren Abstand).
 pub const MAX_AGE_H: i64 = 24;
 /// Nach einem Fehler frühestens nach so vielen Sekunden wieder versuchen.
 pub const RETRY_S: u64 = 120;
@@ -137,6 +137,18 @@ impl<T> Default for Slot<T> {
     }
 }
 
+impl<T> Slot<T> {
+    /// Fehlt der Eintrag oder ist er alt, als „wird geladen“ markieren (der Aufrufer stellt ihn an).
+    fn renew(&mut self, at: impl Fn(&T) -> i64) -> bool {
+        let want = !self.busy && self.data.as_ref().is_none_or(|d| stale(at(d)));
+        if want {
+            self.busy = true;
+            self.failed = None;
+        }
+        want
+    }
+}
+
 #[derive(Default)]
 struct Store {
     overviews: HashMap<&'static str, Slot<Overview>>,
@@ -216,9 +228,94 @@ fn write_cache<T: Serialize>(job: &Job, v: &T) {
     }
 }
 
+static AGE_H: AtomicI64 = AtomicI64::new(MAX_AGE_H);
+/// Alles, was vorher geladen wurde, gilt als alt (neuer Patch, „Jetzt aktualisieren“).
+static FRESH_SINCE: AtomicI64 = AtomicI64::new(0);
+
+pub fn set_max_age_h(h: i64) {
+    AGE_H.store(h.max(1), Ordering::Relaxed);
+}
+
 fn stale(at: i64) -> bool {
-    let age = crate::history::now_ms() - at;
-    !(0..MAX_AGE_H * 3_600_000).contains(&age)
+    is_stale(at, crate::history::now_ms(), AGE_H.load(Ordering::Relaxed), FRESH_SINCE.load(Ordering::Relaxed))
+}
+
+/// Alles, was vor diesem Zeitpunkt geladen wurde, gilt als alt.
+pub fn expire_before(ms: i64) {
+    FRESH_SINCE.fetch_max(ms.min(crate::history::now_ms()), Ordering::Relaxed);
+}
+
+fn is_stale(at: i64, now: i64, age_h: i64, since: i64) -> bool {
+    at < since || !(0..age_h * 3_600_000).contains(&(now - at))
+}
+
+/// Höchstens so viele schon benutzte Builds erneuert eine Runde der laufenden Aktualisierung.
+pub const REFRESH_BUILDS: usize = 80;
+
+/// Alte Listen aller Modi und die in dieser Sitzung benutzten Builds im Hintergrund erneuern;
+/// `all` = auch, was noch nicht zu alt ist. Was du gerade öffnest, kommt trotzdem zuerst dran.
+pub fn refresh(all: bool) {
+    if !enabled() || OFFLINE.load(Ordering::Relaxed) {
+        return;
+    }
+    if all {
+        FRESH_SINCE.store(crate::history::now_ms(), Ordering::Relaxed);
+    }
+    let mut jobs = Vec::new();
+    let mut s = store().lock().unwrap();
+    for (g, _) in crate::meta::MODES {
+        let first = !s.overviews.contains_key(g);
+        let slot = s.overviews.entry(g).or_default();
+        if first {
+            slot.data = read_cache::<Overview>(&Job::Overview(g)).map(Arc::new);
+        }
+        if slot.renew(|o| o.at) {
+            jobs.push(Job::Overview(g));
+        }
+    }
+    let mut n = 0;
+    for (k, slot) in s.builds.iter_mut() {
+        if n < REFRESH_BUILDS && slot.renew(|b| b.at) {
+            jobs.push(Job::Build(*k));
+            n += 1;
+        }
+    }
+    drop(s);
+    for j in jobs {
+        enqueue(j, false);
+    }
+}
+
+/// Wird noch etwas geladen?
+pub fn busy() -> bool {
+    let s = store().lock().unwrap();
+    s.overviews.values().any(|x| x.busy) || s.builds.values().any(|x| x.busy)
+}
+
+/// Sind die Listen der ständigen Modi da und nicht zu alt?
+pub fn lists_current() -> bool {
+    let s = store().lock().unwrap();
+    crate::meta::MODES[..crate::meta::MAIN_MODES].iter().all(|(g, _)| s.overviews.get(g).and_then(|x| x.data.as_ref()).is_some_and(|o| !stale(o.at)))
+}
+
+/// Alter der ältesten geladenen Liste (ms seit 1970) und wie viele Modi geladen sind.
+pub fn lists_at() -> Option<(i64, usize)> {
+    let s = store().lock().unwrap();
+    let at: Vec<i64> = s.overviews.values().filter_map(|x| x.data.as_ref().map(|o| o.at)).collect();
+    at.iter().min().map(|m| (*m, at.len()))
+}
+
+/// Zwischengespeicherte Listen und Builds der Oberfläche neu berechnen lassen.
+pub fn bump() {
+    GENERATION.fetch_add(1, Ordering::Relaxed);
+    notify();
+}
+
+/// Fenster neu zeichnen.
+pub fn notify() {
+    if let Some(f) = repaint_hook().lock().unwrap().as_ref() {
+        f();
+    }
 }
 
 /// Eintrag holen; beim ersten Mal von der Festplatte, fehlt er oder ist er alt, auch aus dem Netz.
@@ -230,19 +327,31 @@ fn look<T: for<'a> Deserialize<'a>>(slot: &mut Slot<T>, fresh_slot: bool, job: J
     let wait = slot.failed.is_some_and(|t| t.elapsed() < Duration::from_secs(RETRY_S));
     if want && !slot.busy && !wait && !OFFLINE.load(Ordering::Relaxed) {
         slot.busy = true;
-        enqueue(job);
+        enqueue(job, true);
+    } else if slot.busy && slot.data.is_none() {
+        // steht schon an (laufende Aktualisierung), wird jetzt aber gebraucht: nach vorn
+        let mut q = queue().0.lock().unwrap();
+        if let Some(i) = q.iter().position(|j| *j == job).filter(|i| *i > 0) {
+            q.remove(i);
+            q.push_front(job);
+        }
     }
     slot.data.clone()
 }
 
-fn enqueue(job: Job) {
+fn enqueue(job: Job, first: bool) {
     static START: Once = Once::new();
     START.call_once(|| {
         std::thread::spawn(worker);
     });
     let (q, cv) = queue();
     // das zuletzt Gefragte zuerst: das ist der Champion, den du gerade ansiehst
-    q.lock().unwrap().push_front(job);
+    let mut q = q.lock().unwrap();
+    if first {
+        q.push_front(job);
+    } else {
+        q.push_back(job);
+    }
     cv.notify_one();
 }
 
@@ -763,6 +872,16 @@ mod tests {
         assert_eq!(b.core[0], Entry { ids: vec![3078, 6631, 6333], play: 40, win: 25 });
         assert_eq!((b.runes[0].perks.len(), b.skills.join("")), (9, "QEW".into()));
         assert!(parse_build(904, "SR", Some(1), &json!({"message": "not found"})).is_none());
+    }
+
+    #[test]
+    fn old_answers_are_renewed() {
+        let h = 3_600_000;
+        let now = 100 * h;
+        assert!(!is_stale(now - 5 * h, now, 6, 0) && is_stale(now - 6 * h, now, 6, 0));
+        assert!(is_stale(now + h, now, 6, 0), "clock was set back");
+        // neuer Patch: auch das eben Geladene gilt als alt, was danach kommt nicht
+        assert!(is_stale(now - h, now, 6, now) && !is_stale(now, now, 6, now));
     }
 
     /// Webseite von ARAM: Mayhem: Zeilen stehen verstreut, Items teils hinter Verweisen.

@@ -173,7 +173,13 @@ impl App {
         let list = self.tier_data(s, mode, role);
         ui.add_space(4.0);
         let line = if list.samples > 0 { format!("{} · Ø {:.1} % Siegquote · ab {} Spielen", list.source, list.mean, meta::MIN_TIER_GAMES) } else { list.source.clone() };
-        ui.label(rt(line).size(12.0).color(MUTED));
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            ui.label(rt(line).size(12.0).color(MUTED));
+            if let Some(o) = crate::webbuilds::overview(group) {
+                ui.label(RichText::new(format!("· {} {}", tr("aktualisiert"), tr(ago(o.at)))).size(12.0).color(MUTED));
+            }
+        });
         if mode >= meta::MAIN_MODES {
             ui.label(rt("Sondermodus: gibt es nur zeitweise – die Zahlen stammen vom genannten Patch.").size(11.5).color(MUTED));
         }

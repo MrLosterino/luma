@@ -6,7 +6,8 @@ use crate::settings::app_dir;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{OnceLock, RwLock};
+use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
+use std::sync::{Mutex, OnceLock, RwLock};
 
 /// Sprache der Namen (Champions, Items, Runen, Zauber): folgt der App-Sprache.
 pub fn lang() -> &'static str {
@@ -209,17 +210,44 @@ fn cache_dir() -> PathBuf {
     d
 }
 
+/// Steigt, wenn die Daten eines anderen Patches geladen sind (Bilder und News dann neu holen).
+static EPOCH: AtomicUsize = AtomicUsize::new(0);
+/// Seit wann (ms seit 1970) der geladene Patch auf diesem Rechner liegt: ältere Bilder erneuern.
+static PATCH_SINCE: AtomicI64 = AtomicI64::new(0);
+
+/// Wann Riot zuletzt nach der neuesten Version gefragt wurde (ms seit 1970, 0 = noch nie erreicht).
+static CHECKED: AtomicI64 = AtomicI64::new(0);
+
+pub fn checked_at() -> i64 {
+    CHECKED.load(Ordering::Relaxed)
+}
+pub fn epoch() -> usize {
+    EPOCH.load(Ordering::Relaxed)
+}
+pub fn patch_since() -> i64 {
+    PATCH_SINCE.load(Ordering::Relaxed)
+}
+
+/// Neueste Version laut Riot (`None` = nicht erreichbar).
+pub fn newest_version() -> Option<String> {
+    let v: Value = crate::lcu::web_agent().get("https://ddragon.leagueoflegends.com/api/versions.json").call().ok()?.into_json().ok()?;
+    let v = v.get(0)?.as_str()?.to_string();
+    CHECKED.store(crate::history::now_ms(), Ordering::Relaxed);
+    Some(v)
+}
+
 /// Lädt die Daten (Netz, sonst Festplatten-Cache). Läuft im Hintergrund.
 pub fn load_blocking() {
+    load(None);
+}
+
+/// Daten einer Version laden (`None` = die neueste). Gibt zurück, ob alles da ist; fehlt ein Teil,
+/// bleibt der vorige Stand stehen.
+pub fn load(version: Option<String>) -> bool {
+    static ONE: Mutex<()> = Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     let agent = crate::lcu::web_agent();
-    let version = agent
-        .get("https://ddragon.leagueoflegends.com/api/versions.json")
-        .call()
-        .ok()
-        .and_then(|r| r.into_json::<Value>().ok())
-        .and_then(|v| v.get(0).and_then(|x| x.as_str()).map(String::from))
-        .or_else(cached_version);
-    let Some(version) = version else { return };
+    let Some(version) = version.or_else(newest_version).or_else(cached_version) else { return false };
     let lang = lang();
     // Deutsch liegt (wie bisher) direkt im Versionsordner, andere Sprachen darunter
     let dir = if lang == "de_DE" { cache_dir().join(&version) } else { cache_dir().join(&version).join(lang) };
@@ -241,8 +269,9 @@ pub fn load_blocking() {
     let items = fetch("item.json", format!("{base}/item.json"));
     let runes = fetch("runesReforged.json", format!("{base}/runesReforged.json"));
     let spells = fetch("summoner.json", format!("{base}/summoner.json"));
-    if champs.is_none() {
-        return;
+    let complete = champs.is_some() && items.is_some() && runes.is_some() && spells.is_some();
+    if champs.is_none() || (!complete && with(|d| d.from_network)) {
+        return false;
     }
     let mut data = builtin();
     data.version = version.clone();
@@ -312,7 +341,19 @@ pub fn load_blocking() {
             data.spells.insert(key, Spell { key, id: s["id"].as_str().unwrap_or("").into(), name: s["name"].as_str().unwrap_or("").into() });
         }
     }
-    *store().write().unwrap() = data;
+    let since = std::fs::metadata(dir.join("champion.json")).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok());
+    PATCH_SINCE.store(since.map_or(0, |d| d.as_millis() as i64), Ordering::Relaxed);
+    let old = std::mem::replace(&mut *store().write().unwrap(), data);
+    if old.version != version || !old.from_network {
+        EPOCH.fetch_add(1, Ordering::Relaxed);
+    }
+    complete
+}
+
+/// Prüfung: so tun, als wäre noch ein alter Patch geladen.
+#[cfg(test)]
+pub fn test_version(v: &str) {
+    store().write().unwrap().version = v.into();
 }
 
 fn cached_version() -> Option<String> {

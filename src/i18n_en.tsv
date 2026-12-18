@@ -740,3 +740,31 @@ Platz {}	Place {}
 Für diesen Champion gibt es in diesem Modus keine Daten – vielleicht ist er dort nicht spielbar.	There is no data for this champion in this mode – it may not be playable there.
 OP.GG: {} Spiele auf {} (Patch {}) (Daten aus {})	OP.GG: {} games on {} (patch {}) (data from {})
 OP.GG: beliebteste Builds auf {} (Patch {}) (Daten aus {})	OP.GG: most popular builds on {} (patch {}) (data from {})
+Spieldaten	Game data
+Champions, Items, Builds, Ranglisten und Augmente laufend aktualisieren	Keep champions, items, builds, tier lists and augments up to date
+Prüfen alle	Check every
+{} Std	{} h
+Beim Start und dann im gewählten Abstand, solange LUMA offen ist. Nach einem neuen Patch wird alles neu geladen. Im Spiel wartet LUMA damit.	At start and then at the chosen interval while LUMA is open. After a new patch everything is loaded again. LUMA waits while you are in a game.
+noch nicht geladen	not loaded yet
+ausgeschaltet	switched off
+OP.GG · {} von {} Modi	OP.GG · {} of {} modes
+Champions, Items und Runen	Champions, items and runes
+Builds und Ranglisten	Builds and tier lists
+Patch {} · {} Champions · {} Items	Patch {} · {} champions · {} items
+{} Augmente	{} augments
+{} Items	{} items
+Spieldaten werden aktualisiert …	Updating game data …
+Wartet, bis dein Spiel vorbei ist.	Waiting until your game is over.
+Nicht alles war erreichbar – LUMA versucht es gleich noch einmal.	Not everything could be reached – LUMA will try again soon.
+✓ Alles aktuell	✓ Everything is up to date
+✓ Alles aktuell – nächste Prüfung in {} min	✓ Everything is up to date – next check in {} min
+✓ Alles aktuell – nächste Prüfung in {} Std	✓ Everything is up to date – next check in {} h
+✓ Neuer Patch {}: Spieldaten aktualisiert	✓ New patch {}: game data updated
+Neuer Patch {}: Spieldaten aktualisiert	New patch {}: game data updated
+✓ Spieldaten sind aktuell (Patch {})	✓ Game data is up to date (patch {})
+Spieldaten sind aktuell (Patch {})	Game data is up to date (patch {})
+Spieldaten geprüft (Patch {})	Game data checked (patch {})
+✗ Nicht alle Spieldaten waren erreichbar	✗ Not all game data could be reached
+Nicht alle Spieldaten waren erreichbar	Not all game data could be reached
+Spieldaten jetzt aktualisieren	Update game data now
+aktualisiert	updated

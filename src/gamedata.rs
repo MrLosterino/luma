@@ -1,7 +1,8 @@
 //! Zusätzliche Spieldaten von CommunityDragon (öffentliche Spieldateien von
 //! League und TFT): Namen, Seltenheit und Bilder der Augmente
 //! (ARAM: Mayhem, Arena) und die Items des aktuellen TFT-Sets mit Rezepten.
-//! Wird einmal am Tag neu geladen und auf der Festplatte zwischengespeichert.
+//! Liegt auf der Festplatte; `freshen` fragt im eingestellten Abstand nach, ob es Neues gibt,
+//! sonst wird einmal am Tag neu geladen.
 
 use crate::settings::app_dir;
 use serde::{Deserialize, Serialize};
@@ -289,18 +290,89 @@ pub fn parse_tft(v: &Value) -> Option<TftData> {
     Some(TftData { set_number: cur["number"].as_i64().unwrap_or(0), items })
 }
 
+/// Adresse und Datei: erst die Augmente, dann TFT (je Sprache).
+fn sources() -> [(String, PathBuf); 2] {
+    let dir = cache_dir();
+    let (loc, tft, suffix) = if crate::i18n::is_en() { ("default", "en_us", "-en") } else { ("de_de", "de_de", "") };
+    [
+        (format!("{CDRAGON}/plugins/rcp-be-lol-game-data/global/{loc}/v1/cherry-augments.json"), dir.join(format!("cherry-augments{suffix}.json"))),
+        (format!("{CDRAGON}/cdragon/tft/{tft}.json"), dir.join(format!("tft_items_v2{suffix}.json"))),
+    ]
+}
+
+/// Kennzeichen des Stands auf dem Server (nur die Kopfzeilen, ohne die Datei zu laden).
+fn server_tag(url: &str) -> Option<String> {
+    let r = long_agent().head(url).call().ok()?;
+    let tag = r.header("etag").or_else(|| r.header("last-modified"))?;
+    Some(tag.trim_start_matches("W/").trim_matches('"').to_string())
+}
+
+fn tag_file(path: &std::path::Path) -> PathBuf {
+    path.with_extension("tag")
+}
+
+/// Wann Augmente und TFT-Items zuletzt geladen oder geprüft wurden (ms seit 1970, 0 = nie).
+pub fn checked_at() -> [i64; 2] {
+    sources().map(|(_, p)| {
+        let t = std::fs::metadata(p).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok());
+        t.map_or(0, |d| d.as_millis() as i64)
+    })
+}
+
+/// Nachfragen, ob es Neues gibt, und nur dann laden. Ergebnis: (alles erreicht, etwas neu).
+pub fn refresh() -> (bool, bool) {
+    let (mut ok, mut new) = (true, [None, None]);
+    for (i, (url, path)) in sources().iter().enumerate() {
+        match server_tag(url) {
+            None => ok = false,
+            Some(tag) if path.exists() && std::fs::read_to_string(tag_file(path)).is_ok_and(|t| t == tag) => {
+                // unverändert: nur merken, dass geprüft wurde
+                let _ = std::fs::File::options().write(true).open(path).and_then(|f| f.set_modified(std::time::SystemTime::now()));
+            }
+            Some(tag) => new[i] = Some(tag),
+        }
+    }
+    let loaded = with(|e| !e.augments.is_empty() && e.tft.is_some());
+    if loaded && new.iter().all(|t| t.is_none()) {
+        return (ok, false);
+    }
+    let got = load([new[0].is_some(), new[1].is_some()], true);
+    for (i, (_, path)) in sources().iter().enumerate() {
+        match &new[i] {
+            Some(tag) if got[i] => {
+                let _ = std::fs::write(tag_file(path), tag);
+            }
+            Some(_) => ok = false,
+            None => {}
+        }
+    }
+    (ok, got.iter().any(|g| *g))
+}
+
 /// Lädt beides (Netz, sonst Festplatte). Läuft im Hintergrund.
 pub fn load_blocking() {
-    let dir = cache_dir();
+    load([false; 2], false);
+}
+
+/// Beim Start mit laufender Aktualisierung: nimmt, was auf der Festplatte liegt, egal wie alt –
+/// die erste Runde fragt gleich danach, ob es Neues gibt (sonst würde doppelt geladen).
+pub fn load_saved() {
+    load([false; 2], true);
+}
+
+/// `force`: auch neu laden, wenn die Datei noch frisch ist. Ergebnis: was neu vom Netz kam.
+fn load(force: [bool; 2], any_age: bool) -> [bool; 2] {
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut got = [false; 2];
+    let [(aug_url, aug_path), (tft_url, tft_path)] = sources();
     // Augmente
-    let en = crate::i18n::is_en();
-    let (loc, suffix) = if en { ("default", "-en") } else { ("de_de", "") };
-    let aug_path = dir.join(format!("cherry-augments{suffix}.json"));
-    let mut aug_text = if fresh(&aug_path) { std::fs::read_to_string(&aug_path).ok() } else { None };
+    let mut aug_text = if !force[0] && (any_age || fresh(&aug_path)) { std::fs::read_to_string(&aug_path).ok() } else { None };
     if aug_text.is_none() {
-        if let Some(t) = download(&format!("{CDRAGON}/plugins/rcp-be-lol-game-data/global/{loc}/v1/cherry-augments.json")) {
+        if let Some(t) = download(&aug_url) {
             if serde_json::from_str::<Value>(&t).is_ok() {
                 let _ = std::fs::write(&aug_path, &t);
+                got[0] = true;
                 aug_text = Some(t);
             }
         }
@@ -318,15 +390,15 @@ pub fn load_blocking() {
         }
     }
     // TFT (große Datei: nur die Items des aktuellen Sets werden behalten)
-    let tft_path = dir.join(format!("tft_items_v2{suffix}.json"));
-    let mut tft: Option<TftData> = if fresh(&tft_path) { std::fs::read_to_string(&tft_path).ok().and_then(|t| serde_json::from_str(&t).ok()) } else { None };
+    let mut tft: Option<TftData> = if !force[1] && (any_age || fresh(&tft_path)) { std::fs::read_to_string(&tft_path).ok().and_then(|t| serde_json::from_str(&t).ok()) } else { None };
     if tft.is_none() {
-        if let Some(full) = download(&format!("{CDRAGON}/cdragon/tft/{}.json", if en { "en_us" } else { "de_de" })).and_then(|t| serde_json::from_str::<Value>(&t).ok()) {
+        if let Some(full) = download(&tft_url).and_then(|t| serde_json::from_str::<Value>(&t).ok()) {
             if let Some(d) = parse_tft(&full) {
                 if let Ok(t) = serde_json::to_string(&d) {
                     let _ = std::fs::write(&tft_path, t);
                 }
                 tft = Some(d);
+                got[1] = true;
             }
         }
     }
@@ -334,4 +406,5 @@ pub fn load_blocking() {
     let mut s = store().write().unwrap();
     s.tft_state = if tft.is_some() { LoadState::Ready } else { LoadState::Failed };
     s.tft = tft.map(std::sync::Arc::new);
+    got
 }
