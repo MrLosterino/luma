@@ -11,17 +11,17 @@ use std::rc::Rc;
 
 /// Farben der Stufen S+, S, A, B, C, D.
 pub const TIER_COLORS: [Color32; 6] = [
-    Color32::from_rgb(0xe8, 0x6f, 0x5f),
-    Color32::from_rgb(0xe2, 0xb9, 0x58),
-    Color32::from_rgb(0x86, 0xbd, 0x72),
-    Color32::from_rgb(0x6f, 0xa8, 0xdc),
-    Color32::from_rgb(0xa9, 0xa0, 0x92),
-    Color32::from_rgb(0x7a, 0x72, 0x67),
+    Color32::from_rgb(0xf0, 0x79, 0x7a),
+    Color32::from_rgb(0xec, 0xc2, 0x5e),
+    Color32::from_rgb(0x62, 0xd0, 0x8d),
+    Color32::from_rgb(0x5c, 0xc2, 0xff),
+    Color32::from_rgb(0x93, 0xa0, 0xb8),
+    Color32::from_rgb(0x66, 0x75, 0x8f),
 ];
 const RARITY: [(&str, Color32); 3] = [
-    ("Prismatisch", Color32::from_rgb(0xdb, 0xa5, 0xc6)),
-    ("Gold", Color32::from_rgb(0xe2, 0xb9, 0x58)),
-    ("Silber", Color32::from_rgb(0xbd, 0xbb, 0xb4)),
+    ("Prismatisch", Color32::from_rgb(0xd6, 0xa0, 0xe6)),
+    ("Gold", Color32::from_rgb(0xec, 0xc2, 0x5e)),
+    ("Silber", Color32::from_rgb(0xb9, 0xc5, 0xd8)),
 ];
 /// Augmente je Seltenheit auf der Augment-Seite.
 pub const AUGMENTS_PER_RARITY: usize = 8;
@@ -111,7 +111,7 @@ fn pill_tabs(ui: &mut Ui, key: &str, labels: &[&str], sel: &mut usize) -> bool {
 /// Kleine Stufen-Plakette (S, A, …).
 pub(super) fn tier_badge(p: &egui::Painter, rect: Rect, tier: usize) {
     let t = tier.min(meta::TIERS.len() - 1);
-    p.rect_filled(rect, CornerRadius::same(3), TIER_COLORS[t]);
+    p.rect_filled(rect, CornerRadius::same(5), TIER_COLORS[t]);
     let size = if meta::TIERS[t].len() > 1 { 0.54 } else { 0.64 };
     p.text(rect.center(), Align2::CENTER_CENTER, meta::TIERS[t], bold(rect.height() * size), INK);
 }
@@ -239,7 +239,7 @@ impl App {
         let badge = Rect::from_center_size(pos2(block.center().x, r.top() + 34.0), vec2(36.0, 36.0));
         // Reihe: deckende Fläche, links durch eine Linie getrennt die Stufe
         let shapes = vec![
-            egui::Shape::rect_filled(r, CornerRadius::same(R_CARD), CARD),
+            egui::Shape::rect_filled(r, CornerRadius::same(R_CARD), SURFACE),
             egui::Shape::rect_stroke(r, CornerRadius::same(R_CARD), Stroke::new(1.0, HAIRLINE), egui::StrokeKind::Inside),
             egui::Shape::line_segment([pos2(block.right(), r.top() + 1.0), pos2(block.right(), r.bottom() - 1.0)], Stroke::new(1.0, HAIRLINE)),
         ];
@@ -402,7 +402,7 @@ impl App {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
                 let r = self.augment_icon(ui, p.id, 26.0);
-                ui.painter().rect_stroke(r.rect, CornerRadius::same(3), Stroke::new(1.0, alpha(col, 170)), egui::StrokeKind::Outside);
+                ui.painter().rect_stroke(r.rect, CornerRadius::same(5), Stroke::new(1.0, alpha(col, 170)), egui::StrokeKind::Outside);
                 let name_w = ui.available_width();
                 ui.allocate_ui_with_layout(vec2(name_w, 28.0), Layout::top_down(Align::Min), |ui| {
                     ui.spacing_mut().item_spacing.y = 0.0;
@@ -458,7 +458,7 @@ impl App {
                 let click = ui.interact(r.rect, ui.scope_id().with(("augc", *c)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
                 let sel = self.meta.aug_champ == Some(*c);
                 if sel {
-                    ui.painter().rect_stroke(r.rect.expand(1.5), CornerRadius::same(R), Stroke::new(2.0, TEXT), egui::StrokeKind::Outside);
+                    ui.painter().rect_stroke(r.rect.expand(1.5), CornerRadius::same(R), Stroke::new(2.0, ACCENT), egui::StrokeKind::Outside);
                 } else if click.hovered() {
                     ui.painter().rect_stroke(r.rect.expand(1.0), CornerRadius::same(R), Stroke::new(1.0, BORDER), egui::StrokeKind::Outside);
                 }
@@ -521,7 +521,7 @@ impl App {
         let t = self.appear(ui, ("augcard", self.meta.aug_champ, p.id), k as f64 * 0.04, 0.3);
         ui.scope(|ui| {
             ui.multiply_opacity(t);
-            Frame::NONE.fill(CARD).corner_radius(R).inner_margin(Margin::same(10)).stroke(Stroke::new(1.0, HAIRLINE)).show(ui, |ui| {
+            Frame::NONE.fill(SURFACE).corner_radius(R).inner_margin(Margin::same(10)).stroke(Stroke::new(1.0, HAIRLINE)).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.horizontal(|ui| {
                     let r = self.augment_icon(ui, p.id, 36.0);
@@ -543,9 +543,9 @@ impl App {
                 });
                 ui.add_space(4.0);
                 let (track, _) = ui.allocate_exact_size(vec2(ui.available_width(), 4.0), Sense::hover());
-                ui.painter().rect_filled(track, CornerRadius::same(2), CARD2);
+                ui.painter().rect_filled(track, CornerRadius::same(3), CARD2);
                 let f = ((p.score - 35.0) / 35.0).clamp(0.05, 1.0) as f32 * t;
-                ui.painter().rect_filled(Rect::from_min_size(track.min, vec2(track.width() * f, 4.0)), CornerRadius::same(2), alpha(color, 200));
+                ui.painter().rect_filled(Rect::from_min_size(track.min, vec2(track.width() * f, 4.0)), CornerRadius::same(3), alpha(color, 200));
             })
             .response
             .on_hover_text(format!("{}\n\n{}", augment_tooltip(p), tr("Zahl rechts: geglättete Siegquote in Prozent (wenige Spiele zählen weniger)")));
@@ -655,7 +655,7 @@ impl App {
     }
 
     fn tft_card(&mut self, ui: &mut Ui, it: &gamedata::TftItem, data: &gamedata::TftData) {
-        Frame::NONE.fill(CARD).corner_radius(R).inner_margin(Margin::same(10)).stroke(Stroke::new(1.0, HAIRLINE)).show(ui, |ui| {
+        Frame::NONE.fill(SURFACE).corner_radius(R).inner_margin(Margin::same(10)).stroke(Stroke::new(1.0, HAIRLINE)).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
                 self.tft_icon(ui, it, 40.0);
@@ -764,7 +764,7 @@ impl App {
                         .fill(if sel { CARD2 } else { CARD })
                         .corner_radius(R)
                         .inner_margin(Margin::same(10))
-                        .stroke(Stroke::new(1.0, if sel { TEXT } else { HAIRLINE }))
+                        .stroke(Stroke::new(1.0, if sel { ACCENT } else { HAIRLINE }))
                         .show(ui, |ui| {
                             ui.set_width(ui.available_width());
                             ui.label(rt(date_de(&n.date)).size(11.0).color(if i == 0 { TEXT } else { MUTED }));
@@ -964,7 +964,7 @@ impl App {
                 let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
                 self.drawn.drag_chips.push(rect.center());
                 ui.painter().rect_filled(rect, CornerRadius::same(R), if state.dragged { HOVER } else { CARD2 });
-                ui.painter().rect_stroke(rect, CornerRadius::same(R), Stroke::new(1.0, if state.dragged { TEXT } else if first { color } else { BORDER }), egui::StrokeKind::Inside);
+                ui.painter().rect_stroke(rect, CornerRadius::same(R), Stroke::new(1.0, if state.dragged { ACCENT_LIGHT } else if first { color } else { BORDER }), egui::StrokeKind::Inside);
                 let grab = Rect::from_min_max(rect.min, pos2(rect.right() - 34.0, rect.bottom()));
                 let mut g = ui.new_child(egui::UiBuilder::new().max_rect(grab).layout(Layout::left_to_right(Align::Center)));
                 handle.ui_sized(&mut g, grab.size(), |ui| {
@@ -1009,7 +1009,7 @@ impl App {
             ui.allocate_ui_with_layout(vec2(ui.available_width(), 26.0), wrapped, |ui| {
                 ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
                 for (c, name) in &hits {
-                    let resp = Frame::NONE.fill(CARD).corner_radius(R).inner_margin(Margin::symmetric(6, 3)).show(ui, |ui| {
+                    let resp = Frame::NONE.fill(SURFACE).corner_radius(R).inner_margin(Margin::symmetric(6, 3)).show(ui, |ui| {
                         ui.spacing_mut().interact_size.y = 22.0;
                         ui.horizontal(|ui| {
                             self.champ_icon(ui, *c, 22.0);

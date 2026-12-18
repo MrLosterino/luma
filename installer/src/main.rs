@@ -159,19 +159,18 @@ fn share_setup(folder: &Path) -> Result<String, String> {
 }
 
 // Gleiche Farben, Schrift und Ecken wie LUMA selbst (siehe ../DESIGN.md)
-const BG: Color32 = Color32::from_rgb(0x14, 0x12, 0x10);
-const FIELD: Color32 = Color32::from_rgb(0x0e, 0x0d, 0x0b);
-const CARD: Color32 = Color32::from_rgb(0x1d, 0x1b, 0x18);
-const CARD2: Color32 = Color32::from_rgb(0x2a, 0x27, 0x23);
-const HOVER: Color32 = Color32::from_rgb(0x36, 0x32, 0x2d);
-const BORDER: Color32 = Color32::from_rgb(0x46, 0x40, 0x39);
-const HAIRLINE: Color32 = Color32::from_rgb(0x32, 0x2e, 0x29);
-const TEXT: Color32 = Color32::from_rgb(0xf4, 0xef, 0xe6);
-const SUB: Color32 = Color32::from_rgb(0xcd, 0xc6, 0xba);
-const MUTED: Color32 = Color32::from_rgb(0x98, 0x90, 0x84);
-const ACCENT: Color32 = Color32::from_rgb(0xff, 0x6b, 0x1a);
-const INK: Color32 = Color32::from_rgb(0x17, 0x13, 0x0f);
-const LOSS: Color32 = Color32::from_rgb(0xe3, 0x54, 0x4f);
+const BG: Color32 = Color32::from_rgb(0x0a, 0x0e, 0x17);
+const FIELD: Color32 = Color32::from_rgb(0x07, 0x0a, 0x11);
+const CARD: Color32 = Color32::from_rgb(0x12, 0x19, 0x26);
+const CARD2: Color32 = Color32::from_rgb(0x1c, 0x26, 0x38);
+const HOVER: Color32 = Color32::from_rgb(0x26, 0x33, 0x4b);
+const BORDER: Color32 = Color32::from_rgb(0x34, 0x44, 0x5f);
+const HAIRLINE: Color32 = Color32::from_rgb(0x20, 0x2b, 0x3f);
+const TEXT: Color32 = Color32::from_rgb(0xee, 0xf4, 0xff);
+const SUB: Color32 = Color32::from_rgb(0xba, 0xc7, 0xdc);
+const MUTED: Color32 = Color32::from_rgb(0x83, 0x92, 0xad);
+const ACCENT: Color32 = Color32::from_rgb(0x2b, 0x6b, 0xf3);
+const LOSS: Color32 = Color32::from_rgb(0xf0, 0x62, 0x6b);
 
 /// Barlow (SIL OFL 1.1) wie in LUMA; fehlende Zeichen kommen aus der eingebauten Schrift.
 fn fonts() -> egui::FontDefinitions {
@@ -507,7 +506,7 @@ impl Setup {
         v.panel_fill = BG;
         v.window_fill = BG;
         v.extreme_bg_color = FIELD;
-        v.selection.bg_fill = Color32::from_rgb(0x6b, 0x35, 0x15);
+        v.selection.bg_fill = Color32::from_rgb(0x1d, 0x48, 0xa6);
         v.selection.stroke = Stroke::new(1.0, ACCENT);
         v.widgets.inactive.bg_fill = CARD2;
         v.widgets.inactive.weak_bg_fill = CARD2;
@@ -518,7 +517,7 @@ impl Setup {
         v.widgets.inactive.fg_stroke = Stroke::new(1.5, TEXT);
         v.widgets.hovered.fg_stroke = Stroke::new(1.5, TEXT);
         for w in [&mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active, &mut v.widgets.noninteractive] {
-            w.corner_radius = CornerRadius::same(4);
+            w.corner_radius = CornerRadius::same(8);
             w.expansion = 0.0;
         }
         ctx.set_visuals(v);
@@ -605,16 +604,16 @@ impl Setup {
 }
 
 fn card(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
-    Frame::NONE.fill(CARD).corner_radius(6).inner_margin(Margin::same(16)).stroke(Stroke::new(1.0, HAIRLINE)).show(ui, |ui| {
+    Frame::NONE.fill(CARD).corner_radius(14).inner_margin(Margin::same(16)).stroke(Stroke::new(1.0, HAIRLINE)).show(ui, |ui| {
         ui.set_width(ui.available_width());
         add(ui);
     });
 }
 
 fn big_button(ui: &mut egui::Ui, text: &str, primary: bool) -> bool {
-    let b = egui::Button::new(RichText::new(text).size(16.0).family(semi()).color(if primary { INK } else { TEXT }))
+    let b = egui::Button::new(RichText::new(text).size(16.0).family(semi()).color(if primary { Color32::WHITE } else { TEXT }))
         .fill(if primary { ACCENT } else { CARD2 })
-        .corner_radius(4)
+        .corner_radius(8)
         .min_size(vec2(150.0, 38.0));
     ui.add(b).clicked()
 }
@@ -634,7 +633,7 @@ impl eframe::App for Setup {
                         ui.label(RichText::new("League Utility & Match Assistant").size(14.0).color(MUTED));
                         if let Some((v, _)) = &self.previous {
                             if v != VERSION {
-                                Frame::NONE.stroke(Stroke::new(1.0, BORDER)).corner_radius(3).inner_margin(Margin::symmetric(7, 2)).show(ui, |ui| {
+                                Frame::NONE.stroke(Stroke::new(1.0, BORDER)).corner_radius(7).inner_margin(Margin::symmetric(7, 2)).show(ui, |ui| {
                                     ui.label(RichText::new(format!("Update {v} → {VERSION}")).size(13.5).family(semi()).color(TEXT));
                                 });
                             }
@@ -646,9 +645,9 @@ impl eframe::App for Setup {
                     let en = EN.load(std::sync::atomic::Ordering::Relaxed);
                     for (code, is_en) in [("EN", true), ("DE", false)] {
                         let on = en == is_en;
-                        let b = egui::Button::new(RichText::new(code).size(14.0).family(semi()).color(if on { INK } else { SUB }))
-                            .fill(if on { TEXT } else { CARD2 })
-                            .corner_radius(4)
+                        let b = egui::Button::new(RichText::new(code).size(14.0).family(semi()).color(if on { Color32::WHITE } else { SUB }))
+                            .fill(if on { ACCENT } else { CARD2 })
+                            .corner_radius(8)
                             .min_size(vec2(34.0, 24.0));
                         if ui.add(b).clicked() {
                             EN.store(is_en, std::sync::atomic::Ordering::Relaxed);
@@ -677,7 +676,7 @@ impl eframe::App for Setup {
                             ui.label(RichText::new(t("(freiwillig)", "(optional)")).size(12.5).color(MUTED));
                             if let Some(d) = setup_dir() {
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                    let b = egui::Button::new(RichText::new(t("Ordner dieser Setup-Datei", "This setup file's folder")).size(12.5).color(SUB)).fill(CARD2).corner_radius(4);
+                                    let b = egui::Button::new(RichText::new(t("Ordner dieser Setup-Datei", "This setup file's folder")).size(12.5).color(SUB)).fill(CARD2).corner_radius(8);
                                     if ui.add(b).clicked() {
                                         self.update_source = d.display().to_string();
                                     }

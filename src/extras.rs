@@ -214,13 +214,13 @@ impl App {
             });
             ui.label(rt(format!("{} {FORM_WINDOW} {}", tr("Jeder Punkt = Siegquote der"), tr("Spiele davor · gestrichelt = 50 %"))).size(11.0).color(MUTED));
             ui.add_space(4.0);
-            let t = me.appear(ui, ("formcurve", id.clone()), 0.2, 1.0);
+            let t = me.grow(ui, ("formcurve", id.clone()), 0.2, 0.9);
             boards::form_plot(ui, &id, &curve, FORM_WINDOW.min(n), 96.0, t);
             ui.add_space(8.0);
             ui.label(rt(format!("{} {}", tr("Letzte"), LAST_RESULTS.min(n))).size(12.5).bold().color(MUTED));
             ui.add_space(2.0);
             let recent: Vec<GameRow> = games[n.saturating_sub(LAST_RESULTS)..].to_vec();
-            let t2 = me.appear(ui, ("formgrid", id.clone()), 0.3, 0.6);
+            let t2 = me.grow(ui, ("formgrid", id.clone()), 0.25, 0.7);
             results_grid(ui, &recent, t2);
         });
     }
@@ -243,7 +243,7 @@ fn results_grid(ui: &mut Ui, games: &[GameRow], t: f32) {
         let (r, c) = (i / per_row, i % per_row);
         let cell = Rect::from_min_size(pos2(rect.left() + c as f32 * (size + gap), rect.top() + r as f32 * (size + gap)), vec2(size, size));
                 let col = if g.win { WIN } else { LOSS };
-        ui.painter().rect_filled(cell, CornerRadius::same(3), col.gamma_multiply(k));
+        ui.painter().rect_filled(cell, CornerRadius::same(5), col.gamma_multiply(k));
         ui.painter().text(cell.center(), Align2::CENTER_CENTER, if g.win { &win_l } else { &loss_l }, bold(size * 0.5), INK.gamma_multiply(k));
         let resp = ui.interact(cell, ui.id().with(("res", g.game_id)), Sense::hover());
         resp.on_hover_text(tr(format!(

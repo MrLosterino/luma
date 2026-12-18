@@ -98,16 +98,16 @@ pub(super) fn refresh_button(ui: &mut Ui, s: &Shared, puuid: &str, filled: bool)
         "Aktualisieren"
     };
     let font = if filled { bold(13.5) } else { FontId::proportional(13.0) };
-    let fg = if filled { INK } else { TEXT };
+    let fg = if filled { ON_ACCENT } else { TEXT };
     let galley = ui.painter().layout_no_wrap(tr(&(label.to_string())), font, fg);
     let (rect, resp) = ui.allocate_exact_size(vec2(galley.size().x + 46.0, 32.0), if busy { Sense::hover() } else { Sense::click() });
     let hv = ui.ctx().animate_bool_with_time(resp.id.with("h"), resp.hovered() && !busy, 0.15);
     let b = ui.ctx().animate_bool_with_time(resp.id.with("busy"), busy, 0.25);
     let ok = done.map(|e| 1.0 - ((e - 1.4) / 0.6).clamp(0.0, 1.0)).unwrap_or(0.0);
     let base = if filled { ACCENT } else { CARD2 };
-    let mut fill = lerp_color(base, if filled { ACCENT_LIGHT } else { HOVER }, hv);
-    fill = lerp_color(fill, if filled { ACCENT_LIGHT } else { HOVER }, b);
-    fill = lerp_color(fill, if filled { GOOD } else { lerp_color(CARD2, GOOD, 0.4) }, ok);
+    let mut fill = lerp_color(base, if filled { lerp_color(ACCENT, ACCENT_LIGHT, 0.35) } else { HOVER }, hv);
+    fill = lerp_color(fill, if filled { lerp_color(ACCENT, ACCENT_LIGHT, 0.35) } else { HOVER }, b);
+    fill = lerp_color(fill, if filled { lerp_color(GOOD, INK, 0.45) } else { lerp_color(CARD2, GOOD, 0.4) }, ok);
     let p = ui.painter();
     p.rect_filled(rect, CornerRadius::same(R), fill);
     if !filled {
@@ -138,13 +138,13 @@ pub(super) fn refresh_button(ui: &mut Ui, s: &Shared, puuid: &str, filled: bool)
 /// Schmaler laufender Balken (unten im Profilkopf), solange geladen wird.
 fn loading_bar(ui: &Ui, track: Rect, color: Color32) {
     let p = ui.painter();
-    p.rect_filled(track, CornerRadius::same(1), alpha(color, 30));
+    p.rect_filled(track, CornerRadius::same(3), alpha(color, 30));
     let time = ui.input(|i| i.time) as f32;
     let w = track.width() * 0.25;
     let x = track.left() - w + (track.width() + w) * ((time * 0.7) % 1.0);
     let seg = Rect::from_min_max(pos2(x.max(track.left()), track.top()), pos2((x + w).min(track.right()), track.bottom()));
     if seg.width() > 0.0 {
-        p.rect_filled(seg, CornerRadius::same(1), color);
+        p.rect_filled(seg, CornerRadius::same(3), color);
     }
     ambient(ui);
 }
@@ -276,7 +276,7 @@ fn region_label(r: &str) -> String {
 // ------------------------------------------------------------ Zeichnen ----
 
 /// Kreisbogen von `a0` bis `a1` (Bogenmaß, 0 = rechts, im Uhrzeigersinn).
-fn arc(p: &egui::Painter, c: egui::Pos2, r: f32, a0: f32, a1: f32, stroke: Stroke) {
+pub(super) fn arc(p: &egui::Painter, c: egui::Pos2, r: f32, a0: f32, a1: f32, stroke: Stroke) {
     if a1 <= a0 + 0.001 {
         return;
     }
@@ -349,7 +349,7 @@ fn heatmap(ui: &mut Ui, hours: &[[u32; 24]; 7], t: f32) {
             let r = Rect::from_min_size(pos2(x, y), vec2(cell - 2.0, ch));
             let f = *v as f32 / maxv;
             let col = if *v == 0 { CARD2 } else { lerp_color(lerp_color(CARD2, TEXT, 0.22), TEXT, f) };
-            p.rect_filled(r.shrink((1.0 - ti) * 3.0), CornerRadius::same(2), alpha(col, (255.0 * ti) as u8));
+            p.rect_filled(r.shrink((1.0 - ti) * 3.0), CornerRadius::same(3), alpha(col, (255.0 * ti) as u8));
         }
     }
     for h in [0, 6, 12, 18, 23] {
@@ -442,24 +442,27 @@ impl App {
         self.drawn.profile_sections += 1;
         let busy = refreshing(s, &p.puuid);
         let col = p.main_rank().map(|r| rgb(stats::tier_color(&r.tier))).unwrap_or(MUTED);
-        let resp = Frame::NONE.fill(CARD).stroke(Stroke::new(1.0, HAIRLINE)).corner_radius(R_CARD).inner_margin(Margin::symmetric(18, 16)).show(ui, |ui| {
+        let resp = reveal(ui, |ui| Frame::NONE.fill(CARD).stroke(Stroke::new(1.0, HAIRLINE)).corner_radius(R_CARD).inner_margin(Margin::symmetric(22, 22)).show(ui, |ui| {
             ui.set_width(ui.available_width());
+            // rechts das Bild des meistgespielten Champions
+            let full = header_rect(ui, "phead", 22.0, 96.0);
+            self.splash(ui, full.shrink(1.0), favourite(p).unwrap_or(0), full.width() * 0.4, 0.62);
             ui.horizontal(|ui| {
                 // Profilbild eckig, die Stufe als kleines Schild darunter
-                let (r, _) = ui.allocate_exact_size(vec2(84.0, 84.0), Sense::hover());
+                let (r, _) = ui.allocate_exact_size(vec2(96.0, 96.0), Sense::hover());
                 let key = format!("profile_{}", p.profile_icon);
                 match self.icons.get(&key, (p.profile_icon > 0).then(|| ddragon::profile_icon_url(p.profile_icon))) {
                     Some(tex) => {
-                        egui::Image::from_texture((tex.id(), r.size())).corner_radius(CornerRadius::same(R)).paint_at(ui, r);
+                        egui::Image::from_texture((tex.id(), r.size())).corner_radius(CornerRadius::same(R_CARD)).paint_at(ui, r);
                     }
                     None => {
-                        ui.painter().rect_filled(r, CornerRadius::same(R), CARD2);
+                        ui.painter().rect_filled(r, CornerRadius::same(R_CARD), CARD2);
                     }
                 }
                 let lv = p.level.to_string();
                 let g = ui.painter().layout_no_wrap(lv, bold(12.0), INK);
                 let br = Rect::from_min_size(pos2(r.right() - g.size().x - 10.0, r.bottom() - 18.0), vec2(g.size().x + 10.0, 18.0));
-                ui.painter().rect_filled(br, CornerRadius { nw: 3, ne: 0, sw: 0, se: R }, TEXT);
+                ui.painter().rect_filled(br, CornerRadius { nw: R, ne: 0, sw: 0, se: R_CARD }, TEXT);
                 ui.painter().galley(br.center() - g.size() / 2.0, g, INK);
                 ui.add_space(14.0);
                 ui.vertical(|ui| {
@@ -468,7 +471,7 @@ impl App {
                     let (gn, tag) = p.name.split_once('#').unwrap_or((p.name.as_str(), ""));
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 4.0;
-                        ui.label(rt(gn).size(31.0).head().color(TEXT));
+                        ui.label(rt(gn).size(36.0).head().color(TEXT));
                         if !tag.is_empty() {
                             ui.label(rt(format!("#{tag}")).size(20.0).head().color(MUTED));
                         }
@@ -495,13 +498,14 @@ impl App {
                             self.send(Cmd::LoadStats { puuid: p.puuid.clone(), name: p.name.clone(), force: true });
                         }
                         if let Some(txt) = updated_text(s, &p.puuid) {
-                            ui.label(rt(txt).size(11.0).color(MUTED));
+                            ui.label(rt(txt).size(11.0).color(SUB));
                         }
                     });
                 });
             });
-        });
+        }));
         let r = resp.response.rect;
+        header_done(ui, "phead", r);
         if busy {
             loading_bar(ui, Rect::from_min_max(pos2(r.left() + 16.0, r.bottom() - 4.0), pos2(r.right() - 16.0, r.bottom() - 2.0)), col);
         }
@@ -528,11 +532,9 @@ impl App {
         }
         ui.painter().line_segment([pos2(row.left(), row.bottom() - 1.0), pos2(row.right(), row.bottom() - 1.0)], Stroke::new(1.0, alpha(BORDER, 120)));
         let sel = rects[self.profile_tab.min(2) as usize];
-        let time = if reduced_motion() { 0.0 } else { 0.26 };
-        let ease = egui_animation::easing::cubic_out;
-        let lx = row.left() + egui_animation::animate_eased(ui.ctx(), ui.scope_id().with("ptab_x"), sel.left() - row.left(), time, ease);
-        let lw = egui_animation::animate_eased(ui.ctx(), ui.scope_id().with("ptab_w"), sel.width(), time, ease);
-        ui.painter().rect_filled(Rect::from_min_size(pos2(lx, row.bottom() - 3.0), vec2(lw, 3.0)), CornerRadius::same(2), ACCENT);
+        let (a, b) = elastic(ui.ctx(), ui.scope_id().with("ptab_x"), sel.left() - row.left(), sel.right() - row.left());
+        let (lx, lw) = (row.left() + a, b - a);
+        ui.painter().rect_filled(Rect::from_min_size(pos2(lx, row.bottom() - 3.0), vec2(lw, 3.0)), CornerRadius::same(3), ACCENT);
     }
 
     // ------------------------------------------------------- Übersicht ----
@@ -673,13 +675,13 @@ impl App {
         self.psection(ui, format!("act-{id}"), 4, "Aktivität", None, |me, ui| {
             ui.label(rt(format!("Wann gespielt wird (Ortszeit, letzte {games} Spiele)")).size(11.5).color(MUTED));
             ui.add_space(4.0);
-            let t = me.appear(ui, ("heat", id.clone()), 0.3, 0.9);
+            let t = me.grow(ui, ("heat", id.clone()), 0.3, 0.9);
             heatmap(ui, &hours, t);
         });
     }
 
     pub(super) fn rank_block(&mut self, ui: &mut Ui, key: &str, label: &str, r: Option<&RankInfo>, big: bool) {
-        let t = self.appear(ui, ("rank", key.to_string()), 0.1, 0.8);
+        let t = self.grow(ui, ("rank", key.to_string()), 0.1, 0.8);
         let crest = if big { 64.0 } else { 46.0 };
         ui.horizontal(|ui| {
             let (cr, _) = ui.allocate_exact_size(vec2(crest, crest), Sense::hover());
@@ -714,10 +716,10 @@ impl App {
             let apex = matches!(r.tier.as_str(), "MASTER" | "GRANDMASTER" | "CHALLENGER");
             let col = rgb(stats::tier_color(&r.tier));
             let (track, _) = ui.allocate_exact_size(vec2(ui.available_width(), if big { 6.0 } else { 4.0 }), Sense::hover());
-            ui.painter().rect_filled(track, CornerRadius::same(1), CARD2);
+            ui.painter().rect_filled(track, CornerRadius::same(3), CARD2);
             let frac = if apex { 1.0 } else { r.lp.clamp(0, 100) as f32 / 100.0 };
             let fill = Rect::from_min_size(track.min, vec2(track.width() * frac * t, track.height()));
-            ui.painter().rect_filled(fill, CornerRadius::same(1), col);
+            ui.painter().rect_filled(fill, CornerRadius::same(3), col);
             if big && !apex {
                 let next = stats::rank_score(&r.tier, &r.division, 0) + 100;
                 let (nt, nd, _) = crate::history::from_score(next);
@@ -736,7 +738,7 @@ impl App {
             ui.painter().rect_filled(rect, CornerRadius::same(R), alpha(CARD2, (hv * 255.0) as u8));
             let wr = c.winrate();
             let bar = Rect::from_min_size(pos2(rect.left() + 48.0, rect.bottom() - 5.0), vec2((rect.width() - 56.0) * wr / 100.0 * t, 2.5));
-            ui.painter().rect_filled(bar, CornerRadius::same(1), alpha(wr_color(wr), 150));
+            ui.painter().rect_filled(bar, CornerRadius::same(3), alpha(wr_color(wr), 150));
             let mut ch = ui.new_child(egui::UiBuilder::new().max_rect(rect.shrink2(vec2(6.0, 4.0))).layout(Layout::left_to_right(Align::Center)));
             self.champ_icon(&mut ch, c.champion, 34.0);
             ch.allocate_ui_with_layout(vec2(118.0, 36.0), Layout::top_down(Align::Min), |ui| {
@@ -814,7 +816,7 @@ impl App {
                         for (i, (n, w)) in roles.iter().enumerate() {
                             let x = area.left() + gap / 2.0 + i as f32 * (bw + gap);
                             let track = Rect::from_min_max(pos2(x, base - maxh), pos2(x + bw, base));
-                            ui.painter().rect_filled(track, CornerRadius::same(2), CARD2);
+                            ui.painter().rect_filled(track, CornerRadius::same(3), CARD2);
                             let h = maxh * (*n as f32 / maxn) * t;
                             let col = if i == top { TEXT } else { BORDER };
                             if *n > 0 {
@@ -842,9 +844,9 @@ impl App {
                         let (row, resp) = ui.allocate_exact_size(vec2(cw, 20.0), Sense::hover());
                         ui.painter().text(row.left_center(), Align2::LEFT_CENTER, tr(&(*name)), FontId::proportional(12.0), SUB);
                         let track = Rect::from_min_size(pos2(row.left() + 84.0, row.center().y - 3.0), vec2((cw - 124.0).max(30.0), 6.0));
-                        ui.painter().rect_filled(track, CornerRadius::same(3), CARD2);
+                        ui.painter().rect_filled(track, CornerRadius::same(5), CARD2);
                         let ti = ((t * 1.4) - i as f32 * 0.12).clamp(0.0, 1.0);
-                        ui.painter().rect_filled(Rect::from_min_size(track.min, vec2(track.width() * share * ti, 6.0)), CornerRadius::same(1), if i == 0 { TEXT } else { MUTED });
+                        ui.painter().rect_filled(Rect::from_min_size(track.min, vec2(track.width() * share * ti, 6.0)), CornerRadius::same(3), if i == 0 { TEXT } else { MUTED });
                         ui.painter().text(row.right_center(), Align2::RIGHT_CENTER, tr(&(format!("{:.0}%", share * 100.0))), FontId::proportional(11.5), TEXT);
                         resp.on_hover_text(tr(&(format!("{name}: {n} Spiele · {:.0}% Siege", *w as f32 * 100.0 / (*n).max(1) as f32))));
                     }
@@ -922,8 +924,9 @@ impl App {
             let hv = ui.ctx().animate_bool_with_time(resp.id.with("hover"), resp.hovered() || open, 0.15);
             let rect = rect.translate(vec2((1.0 - t_in) * 10.0, 0.0));
             // ganze Karte ruhig in der Ergebnisfarbe getönt, dazu das S/N-Quadrat
-            ui.painter().rect_filled(rect, CornerRadius::same(R), lerp_color(CARD, col, 0.07 + hv * 0.06));
-            ui.painter().rect_stroke(rect, CornerRadius::same(R), Stroke::new(1.0, if open { col } else { lerp_color(HAIRLINE, col, 0.2) }), egui::StrokeKind::Inside);
+            let rect = lift(ui.painter(), rect, R_CARD, hv * if open { 0.0 } else { 1.0 });
+            ui.painter().rect_filled(rect, CornerRadius::same(R_CARD), lerp_color(CARD, col, 0.07 + hv * 0.06));
+            ui.painter().rect_stroke(rect, CornerRadius::same(R_CARD), Stroke::new(1.0, if open { col } else { lerp_color(HAIRLINE, col, 0.2) }), egui::StrokeKind::Inside);
             let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
             if resp.clicked() {
                 if open {
@@ -950,7 +953,7 @@ impl App {
             let r = self.champ_icon(&mut c, g.champion, 52.0);
             if g.champ_level > 0 {
                 let lb = Rect::from_center_size(r.rect.right_bottom() - vec2(6.0, 6.0), vec2(20.0, 15.0));
-                c.painter().rect_filled(lb, CornerRadius::same(3), BG);
+                c.painter().rect_filled(lb, CornerRadius::same(5), BG);
                 c.painter().text(lb.center(), Align2::CENTER_CENTER, tr(&(g.champ_level.to_string())), FontId::proportional(10.0), TEXT);
             }
             c.allocate_ui_with_layout(vec2(22.0, 52.0), Layout::top_down(Align::Min), |ui| {
@@ -1173,8 +1176,8 @@ impl App {
                     ch.label(rt(extra).size(10.5).color(if main { GOLD } else { MUTED }));
                 }
                 let full = rect.width() - 24.0;
-                pa.rect_filled(Rect::from_min_size(pos2(rect.left() + 12.0, rect.bottom() - 9.0), vec2(full, 3.0)), CornerRadius::same(2), CARD2);
-                pa.rect_filled(Rect::from_min_size(pos2(rect.left() + 12.0, rect.bottom() - 9.0), vec2(full * wr / 100.0 * t, 3.0)), CornerRadius::same(2), wr_color(wr));
+                pa.rect_filled(Rect::from_min_size(pos2(rect.left() + 12.0, rect.bottom() - 9.0), vec2(full, 3.0)), CornerRadius::same(3), CARD2);
+                pa.rect_filled(Rect::from_min_size(pos2(rect.left() + 12.0, rect.bottom() - 9.0), vec2(full * wr / 100.0 * t, 3.0)), CornerRadius::same(3), wr_color(wr));
             }
         });
     }
@@ -1342,7 +1345,7 @@ impl App {
                             let r = self.champ_icon(ui, g.champion, 30.0);
                             let col = if g.win { WIN } else { LOSS };
                             let bar = Rect::from_min_size(pos2(r.rect.left() + 3.0, r.rect.bottom() + 3.0), vec2(r.rect.width() - 6.0, 3.0));
-                            ui.painter().rect_filled(bar, CornerRadius::same(2), col);
+                            ui.painter().rect_filled(bar, CornerRadius::same(3), col);
                             r.on_hover_text(tr(&(format!(
                                 "{} · {} · {}/{}/{} · {}",
                                 ddragon::champion_name(g.champion),

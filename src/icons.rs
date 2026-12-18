@@ -32,6 +32,19 @@ fn file_for(key: &str) -> PathBuf {
     cache_dir().join(format!("{safe}.png"))
 }
 
+/// Sehr kleine, stark weichgezeichnete Fassung eines Champion-Bilds in Blau mit den Farben des Bilds
+/// (für die Farbstimmung hinter der Seite).
+fn soft(bytes: &[u8]) -> Option<ColorImage> {
+    let small = image::load_from_memory(bytes).ok()?.thumbnail_exact(64, 36).blur(5.0).to_rgb8();
+    let mut px = Vec::with_capacity(64 * 36 * 3);
+    for p in small.pixels() {
+        let l = p.0.iter().map(|c| *c as f32).sum::<f32>() / 3.0;
+        // gut zur Hälfte Blau nach Helligkeit, der Rest die Farben des Bilds: passt immer zu LUMA
+        px.extend(p.0.iter().zip([0.35, 0.72, 1.55]).map(|(c, b)| (l * b * 0.58 + (l + (*c as f32 - l) * 1.5) * 0.42).clamp(0.0, 255.0) as u8));
+    }
+    Some(ColorImage::from_rgb([64, 36], &px))
+}
+
 fn decode(bytes: &[u8]) -> Option<ColorImage> {
     let img = image::load_from_memory(bytes).ok()?.to_rgba8();
     let size = [img.width() as usize, img.height() as usize];
@@ -48,7 +61,9 @@ impl Icons {
                 let agent = crate::lcu::web_agent();
                 loop {
                     let (key, url) = q.pop();
-                    let path = file_for(&key);
+                    // „mood_…“ ist dasselbe Bild wie „splash_…“, nur weichgezeichnet
+                    let path = file_for(&key.replace("mood_", "splash_"));
+                    let decode = if key.starts_with("mood_") { soft } else { decode };
                     let mut img = std::fs::read(&path).ok().and_then(|b| decode(&b));
                     if img.is_none() {
                         if let Ok(resp) = agent.get(&url).call() {

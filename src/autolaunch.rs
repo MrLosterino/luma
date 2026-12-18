@@ -13,6 +13,7 @@
 
 use crate::lcu::LEAGUE_UX_PROCESS;
 use crate::settings::Settings;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -133,6 +134,29 @@ fn spawn_self(args: &[&str]) -> bool {
     cmd.spawn().is_ok()
 }
 
+/// Copy straight from building (…\target\debug or …\target\release), not an installed LUMA.
+fn is_build_copy(exe: &Path) -> bool {
+    let p = exe.to_string_lossy().to_lowercase().replace('/', "\\");
+    p.contains("\\target\\debug\\") || p.contains("\\target\\release\\")
+}
+
+/// Program that belongs in the autostart. A build copy opened for a look must not push aside
+/// the LUMA in use: the one already registered, else the installed one, stays.
+fn pick_autostart_exe(own: PathBuf, registered: Option<PathBuf>, installed: Option<PathBuf>) -> PathBuf {
+    if !is_build_copy(&own) {
+        return own;
+    }
+    registered.into_iter().chain(installed).find(|p| !is_build_copy(p) && p.is_file()).unwrap_or(own)
+}
+
+#[cfg(windows)]
+fn autostart_exe() -> Option<PathBuf> {
+    let own = std::env::current_exe().ok()?;
+    let registered = autostart_command().and_then(|c| c.split('"').nth(1).map(PathBuf::from));
+    let installed = std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("Programs").join("LUMA").join("LUMA.exe"));
+    Some(pick_autostart_exe(own, registered, installed))
+}
+
 /// Autostart entry on/off (current user only, no admin needed).
 #[cfg(windows)]
 pub fn set_autostart(on: bool) -> bool {
@@ -140,7 +164,7 @@ pub fn set_autostart(on: bool) -> bool {
     let value = wide(RUN_VALUE);
     unsafe {
         if on {
-            let Ok(exe) = std::env::current_exe() else { return false };
+            let Some(exe) = autostart_exe() else { return false };
             let data = wide(&format!("\"{}\" --watch", exe.display()));
             sys::RegSetKeyValueW(sys::HKEY_CURRENT_USER, key.as_ptr(), value.as_ptr(), sys::REG_SZ, data.as_ptr() as *const _, (data.len() * 2) as u32) == 0
         } else {
@@ -245,4 +269,23 @@ pub fn watch_for_client_exit(close: Arc<AtomicBool>, enabled: impl Fn() -> bool 
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Eine Baukopie verdrängt das installierte LUMA nicht aus dem Autostart.
+    #[test]
+    fn build_copy_keeps_installed_autostart() {
+        let used = std::env::temp_dir().join(format!("luma-autostart-{}.exe", std::process::id()));
+        std::fs::write(&used, b"x").unwrap();
+        let build = PathBuf::from(r"C:\x\app\target\debug\luma.exe");
+        let gone = PathBuf::from(r"C:\gibt\es\nicht\LUMA.exe");
+        assert_eq!(pick_autostart_exe(build.clone(), Some(used.clone()), None), used);
+        assert_eq!(pick_autostart_exe(build.clone(), Some(build.clone()), Some(used.clone())), used);
+        assert_eq!(pick_autostart_exe(build.clone(), Some(gone), None), build);
+        assert_eq!(pick_autostart_exe(used.clone(), Some(build), None), used);
+        let _ = std::fs::remove_file(&used);
+    }
 }

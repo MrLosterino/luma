@@ -1,37 +1,41 @@
 //! LUMAs Design-System: Farben, Schrift, Formen und Grundbausteine (siehe DESIGN.md).
-//! Regeln: warmes Schwarz, eine einzige Signalfarbe (Orange), flache deckende Flächen mit
-//! klarer Kante, kleine Radien. Kein Glas, keine Farbverläufe als Zierde, kein Leuchten.
+//! Regeln: Nachtblau, eine einzige Signalfarbe (Blau), ruhige runde Flächen; Farbe im
+//! Hintergrund kommt nur aus dem Bild des Champions, um den es gerade geht (siehe motion.rs).
 
 use super::*;
 use std::sync::OnceLock;
 
 // ------------------------------------------------------------------ Farben ----
 
-pub const BG: Color32 = Color32::from_rgb(0x14, 0x12, 0x10);
-pub const SIDEBAR: Color32 = Color32::from_rgb(0x0e, 0x0d, 0x0b);
-pub const CARD: Color32 = Color32::from_rgb(0x1d, 0x1b, 0x18);
-pub const CARD2: Color32 = Color32::from_rgb(0x2a, 0x27, 0x23);
-pub const HOVER: Color32 = Color32::from_rgb(0x36, 0x32, 0x2d);
-pub const BORDER: Color32 = Color32::from_rgb(0x46, 0x40, 0x39);
+pub const BG: Color32 = Color32::from_rgb(0x0a, 0x0e, 0x17);
+pub const SIDEBAR: Color32 = Color32::from_rgb(0x07, 0x0a, 0x11);
+pub const CARD: Color32 = Color32::from_rgb(0x12, 0x19, 0x26);
+pub const CARD2: Color32 = Color32::from_rgb(0x1c, 0x26, 0x38);
+pub const HOVER: Color32 = Color32::from_rgb(0x26, 0x33, 0x4b);
+pub const BORDER: Color32 = Color32::from_rgb(0x34, 0x44, 0x5f);
 /// Ränder von Karten und Kacheln.
-pub const HAIRLINE: Color32 = Color32::from_rgb(0x32, 0x2e, 0x29);
-pub const TEXT: Color32 = Color32::from_rgb(0xf4, 0xef, 0xe6);
-pub const SUB: Color32 = Color32::from_rgb(0xcd, 0xc6, 0xba);
-pub const MUTED: Color32 = Color32::from_rgb(0x98, 0x90, 0x84);
+pub const HAIRLINE: Color32 = Color32::from_rgb(0x20, 0x2b, 0x3f);
+pub const TEXT: Color32 = Color32::from_rgb(0xee, 0xf4, 0xff);
+pub const SUB: Color32 = Color32::from_rgb(0xba, 0xc7, 0xdc);
+pub const MUTED: Color32 = Color32::from_rgb(0x83, 0x92, 0xad);
 /// Die Signalfarbe: nur für die wichtigste Aktion, die aktive Seite und „Spiel gefunden“.
-pub const ACCENT: Color32 = Color32::from_rgb(0xff, 0x6b, 0x1a);
-pub const ACCENT_LIGHT: Color32 = Color32::from_rgb(0xff, 0x9a, 0x5e);
-/// Schrift auf Orange und auf hellen Flächen.
-pub const INK: Color32 = Color32::from_rgb(0x17, 0x13, 0x0f);
-pub const TEAL: Color32 = Color32::from_rgb(0x86, 0xb8, 0xad);
-pub const WIN: Color32 = Color32::from_rgb(0x6f, 0xa8, 0xdc);
-pub const LOSS: Color32 = Color32::from_rgb(0xe3, 0x54, 0x4f);
-pub const GOOD: Color32 = Color32::from_rgb(0x86, 0xbd, 0x72);
-pub const GOLD: Color32 = Color32::from_rgb(0xe2, 0xb9, 0x58);
+pub const ACCENT: Color32 = Color32::from_rgb(0x2b, 0x6b, 0xf3);
+pub const ACCENT_LIGHT: Color32 = Color32::from_rgb(0x7f, 0xab, 0xff);
+/// Schrift auf der Signalfarbe.
+pub const ON_ACCENT: Color32 = Color32::WHITE;
+/// Schrift auf hellen Flächen.
+pub const INK: Color32 = Color32::from_rgb(0x08, 0x0d, 0x18);
+pub const TEAL: Color32 = Color32::from_rgb(0x6c, 0xc9, 0xc4);
+pub const WIN: Color32 = Color32::from_rgb(0x5c, 0xc2, 0xff);
+pub const LOSS: Color32 = Color32::from_rgb(0xf0, 0x62, 0x6b);
+pub const GOOD: Color32 = Color32::from_rgb(0x62, 0xd0, 0x8d);
+pub const GOLD: Color32 = Color32::from_rgb(0xec, 0xc2, 0x5e);
 
 /// Radius von Karten und von kleinen Teilen (Knöpfe, Felder, Bilder).
-pub const R_CARD: u8 = 6;
-pub const R: u8 = 4;
+pub const R_CARD: u8 = 14;
+pub const R: u8 = 8;
+/// Kartenfläche: lässt die Farbstimmung dahinter leicht durch, ohne sie wie `CARD`.
+pub const SURFACE: Color32 = Color32::from_rgba_premultiplied(16, 22, 34, 206);
 
 // ------------------------------------------------------------------ Schrift ----
 
@@ -144,7 +148,7 @@ pub fn setup_style(ctx: &egui::Context) {
     v.widgets.hovered.bg_stroke = Stroke::new(1.0, MUTED);
     v.widgets.active.bg_fill = ACCENT;
     v.widgets.active.weak_bg_fill = BORDER;
-    v.selection.bg_fill = Color32::from_rgb(0x6b, 0x35, 0x15);
+    v.selection.bg_fill = Color32::from_rgb(0x1d, 0x48, 0xa6);
     v.selection.stroke = Stroke::new(1.0, ACCENT);
     v.slider_trailing_fill = true;
     v.override_text_color = Some(SUB);
@@ -161,14 +165,14 @@ pub fn setup_style(ctx: &egui::Context) {
     });
 }
 
-/// Karte: deckende Fläche mit feiner Kante.
+/// Karte: ruhige Fläche mit feiner Kante; taucht beim Wechsel der Ansicht auf.
 pub(crate) fn card<R2>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R2) -> egui::InnerResponse<R2> {
-    Frame::NONE.fill(CARD).corner_radius(R_CARD).inner_margin(Margin::same(16)).stroke(Stroke::new(1.0, HAIRLINE)).show(ui, add)
+    reveal(ui, |ui| Frame::NONE.fill(SURFACE).corner_radius(R_CARD).inner_margin(Margin::same(16)).stroke(Stroke::new(1.0, HAIRLINE)).show(ui, add))
 }
 
-/// Knopf: `primary` = Orange mit dunkler Schrift (höchstens einer je Ansicht), sonst schlicht.
+/// Knopf: `primary` = Signalfarbe mit weißer Schrift (höchstens einer je Ansicht), sonst schlicht.
 pub(crate) fn btn(ui: &mut Ui, text: RichText, primary: bool) -> egui::Response {
-    let fg = if primary { INK } else { TEXT };
+    let fg = if primary { ON_ACCENT } else { TEXT };
     let text = if primary { text.bold() } else { text };
     let galley = egui::WidgetText::from(text.color(fg)).into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, egui::TextStyle::Button);
     let size = vec2(galley.size().x + 24.0, (galley.size().y + 12.0).max(30.0));
@@ -176,8 +180,11 @@ pub(crate) fn btn(ui: &mut Ui, text: RichText, primary: bool) -> egui::Response 
     if ui.is_rect_visible(rect) {
         let hv = ui.ctx().animate_bool_with_time(resp.id.with("btn_h"), resp.hovered() || resp.has_focus(), 0.1);
         let down = resp.is_pointer_button_down_on();
-        let (fill, edge) = if primary { (lerp_color(ACCENT, ACCENT_LIGHT, hv), ACCENT) } else { (lerp_color(CARD2, HOVER, hv), lerp_color(BORDER, MUTED, hv)) };
+        let (fill, edge) = if primary { (lerp_color(ACCENT, ACCENT_LIGHT, hv * 0.35), lerp_color(ACCENT, ACCENT_LIGHT, 0.4)) } else { (lerp_color(CARD2, HOVER, hv), lerp_color(BORDER, MUTED, hv)) };
         let fill = if down { lerp_color(fill, INK, 0.2) } else { fill };
+        // gibt beim Drücken nach und federt zurück
+        let d = spring(ui.ctx(), resp.id.with("btn_d"), if down { 1.0 } else { 0.0 }, 900.0, 0.5);
+        let rect = rect.expand2(vec2(1.5, 0.8) * (hv - d * 2.2));
         ui.painter().rect_filled(rect, CornerRadius::same(R), fill);
         ui.painter().rect_stroke(rect, CornerRadius::same(R), Stroke::new(1.0, edge), egui::StrokeKind::Inside);
         ui.painter().galley(rect.center() - galley.size() / 2.0, galley, fg);
@@ -185,23 +192,23 @@ pub(crate) fn btn(ui: &mut Ui, text: RichText, primary: bool) -> egui::Response 
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
-/// Auswahl-Reiter (Modus, Rolle, Sortierung): gewählt = helle Fläche mit dunkler Schrift.
+/// Auswahl-Reiter (Modus, Rolle, Sortierung): gewählt = Fläche in der Signalfarbe mit weißer Schrift.
 pub(crate) fn tab(ui: &mut Ui, label: &str, sel: bool) -> egui::Response {
     let galley = ui.painter().layout_no_wrap(label.to_string(), bold(13.0), Color32::PLACEHOLDER);
     let (rect, resp) = ui.allocate_exact_size(vec2(galley.size().x + 22.0, 28.0), Sense::click());
     let h = ui.ctx().animate_bool_with_time(resp.id.with("tab_h"), resp.hovered(), 0.1);
     let p = ui.painter();
     if sel {
-        p.rect_filled(rect, CornerRadius::same(R), TEXT);
+        p.rect_filled(rect, CornerRadius::same(R), ACCENT);
     } else {
         p.rect_filled(rect, CornerRadius::same(R), lerp_color(CARD, HOVER, h));
         p.rect_stroke(rect, CornerRadius::same(R), Stroke::new(1.0, HAIRLINE), egui::StrokeKind::Inside);
     }
-    p.galley(rect.center() - galley.size() / 2.0, galley, if sel { INK } else { lerp_color(SUB, TEXT, h) });
+    p.galley(rect.center() - galley.size() / 2.0, galley, if sel { ON_ACCENT } else { lerp_color(SUB, TEXT, h) });
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
-/// Reiter-Gruppe: die helle Fläche gleitet zum gewählten Reiter (Bibliothek egui_animation).
+/// Reiter-Gruppe: die blaue Fläche federt zum gewählten Reiter.
 /// Gibt den neu angeklickten Reiter zurück.
 pub(crate) fn tabs(ui: &mut Ui, key: &str, labels: &[String], sel: usize) -> Option<usize> {
     let mut new = None;
@@ -222,12 +229,11 @@ pub(crate) fn tabs(ui: &mut Ui, key: &str, labels: &[String], sel: usize) -> Opt
                 egui::Shape::rect_filled(rect, CornerRadius::same(R), lerp_color(CARD, HOVER, h)),
                 egui::Shape::rect_stroke(rect, CornerRadius::same(R), Stroke::new(1.0, HAIRLINE), egui::StrokeKind::Inside),
             ]));
-            p.galley(rect.center() - galley.size() / 2.0, galley, lerp_color(lerp_color(SUB, TEXT, h), INK, on));
+            p.galley(rect.center() - galley.size() / 2.0, galley, lerp_color(lerp_color(SUB, TEXT, h), ON_ACCENT, on));
             if i == sel {
-                let t = if reduced_motion() { 0.0 } else { 0.24 };
-                let go = |k: &str, v: f32| egui_animation::animate_eased(ui.ctx(), id.with(k), v, t, egui_animation::easing::cubic_out);
-                let min = pos2(go("x", rect.left() - origin.x), go("y", rect.top() - origin.y)) + origin;
-                p.set(marker, egui::Shape::rect_filled(Rect::from_min_size(min, vec2(go("w", rect.width()), 28.0)), CornerRadius::same(R), TEXT));
+                let (a, b) = elastic(ui.ctx(), id.with("x"), rect.left() - origin.x, rect.right() - origin.x);
+                let y = spring(ui.ctx(), id.with("y"), rect.top() - origin.y, 500.0, 0.9);
+                p.set(marker, egui::Shape::rect_filled(Rect::from_min_max(pos2(a, y) + origin, pos2(b, y + 28.0) + origin), CornerRadius::same(R), ACCENT));
             }
             if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() && i != sel {
                 new = Some(i);
@@ -257,7 +263,7 @@ pub(crate) fn marked(p: &egui::Painter, text: &str, at: &[usize], size: f32, col
     p.layout_job(job)
 }
 
-/// Eingabefeld-Hintergrund mit Lupe; `f` 0..1 = Eingabe aktiv (orange Kante).
+/// Eingabefeld-Hintergrund mit Lupe; `f` 0..1 = Eingabe aktiv (blaue Kante).
 pub(crate) fn field(p: &egui::Painter, rect: Rect, f: f32) {
     p.rect_filled(rect, CornerRadius::same(R), SIDEBAR);
     p.rect_stroke(rect, CornerRadius::same(R), Stroke::new(1.0 + f * 0.5, lerp_color(BORDER, ACCENT, f)), egui::StrokeKind::Inside);

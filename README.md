@@ -1,6 +1,6 @@
 This build contains the original game's own files, for the private use of the person who owns the game, on their own computer. It must not be shared or published.
 
-# LUMA 3.6.0 – League Utility & Match Assistant
+# LUMA 3.7.0 – League Utility & Match Assistant
 
 Your own helper for League of Legends:
 
@@ -12,12 +12,14 @@ Your own helper for League of Legends:
 - **Your profile, like Blitz and OP.GG, right in the window** ("Mein Profil"): rank with LP bar, LP history (LUMA records it from now on), champion performance, players you often play with, roles, play style, when you play, and your games grouped by day with all ten players (the client only gives the newest 20; LUMA keeps your own older games, so your profile grows with every game). Tabs: Übersicht, Champion-Pool, LP-Verlauf. Searched players get the same page.
 - **"Heute" card**: on your profile, today's results at a glance: wins and losses, win rate, average KDA, time played, Solo/Duo LP won or lost today (only when you played Solo/Duo today) and a row of today's champions with a win/loss line. After 3 losses in a row it suggests a short break.
 - **Tidy sidebar that folds away**: only the five main pages (Live, Spieler suchen, Mein Profil, Champions, Pick & Ban). The meta pages sit in a "Meta" group that folds open on click. Settings and the log are small icons at the bottom. The button next to them (or Ctrl+B) shrinks the sidebar to icons only, and LUMA remembers the choice.
+- **Modern blue look** (3.7.0): night-blue surfaces, one clear blue as the contrast colour, rounder cards, and large champion pictures in the headers of your profile, the champion pages and the Live banner. Behind every page lies a soft colour mood made from the picture of the champion it is about (Einstellungen → "Sprache & Aussehen" turns it off). Symbol, window title bar and installer match.
+- **Animations** (3.7.0): cards rise in one after another when you change page, markers glide with a spring, buttons give way when pressed, rows and tiles lift when you point at them, charts, rings and bars build up, rings spread while LUMA searches for a game and "Spiel gefunden!" turns into a large blue panel. With Windows' "animation effects" off, everything stands still.
 - **Champion pool and tier list as tables** (3.6.0): click a column to sort by games, win rate, KDA, CS or mastery; the cards and the view by tier are still there.
 - **Better charts** (3.6.0): the LP history shows ranks and dates, the value under the mouse, and can be narrowed to 30 or 7 days, moved and zoomed.
 - **Pick & Ban by dragging** (3.6.0): drag the champions into the order you want.
 - **Search that forgives typos** (3.6.0): "yasou" finds Yasuo, "kaisa" finds Kai'Sa – in the quick search and every champion search.
 - **One icon family and softer movement** (3.6.0): matching icons everywhere, tabs slide, match details fold open.
-- **New look without the "made by AI" feel** (3.5.0), following the person's PDF guide: one own, written-down style (`DESIGN.md`) instead of glass, light veils, rings and violet. Warm black surfaces, cream text, one orange accent only for the most important action, the Barlow typeface, small corners, solid cards. The only show piece: the status panel turns fully orange when a game is found. The installer and the symbol match.
+- **New look without the "made by AI" feel** (3.5.0), following the person's PDF guide: one own, written-down style (`DESIGN.md`) with one accent colour only for what matters, and the Barlow typeface. Its colours and shapes were replaced by the blue look in 3.7.0.
 - **Quick search** (3.5.0): Ctrl+K opens a small search over everything – pages, champions, recent players, and actions such as switching auto-accept on or off.
 - **Rolling numbers and calm mode** (3.5.0): numbers that change roll to the new value. If animation effects are switched off in Windows, LUMA does not move either.
 - **Live page like the old LUMA, build first**: in champion select and in game the page starts with a banner "Du spielst <champion>" (champion splash, mode, whether the build is set, summoner spells), then only what matters in that mode – ARAM: Mayhem shows the best augments in three columns (Prismatisch, Gold, Silber, each with games, win rate and score), Summoner's Rift shows runes & spells, plain ARAM and Arena show no runes – next to the recommended build (core items numbered in buy order with arrows and names, then situational items and boots). The players follow below. If LUMA only opens during a game, the recommendation is still shown.

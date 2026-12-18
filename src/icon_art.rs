@@ -1,12 +1,12 @@
 //! Das LUMA-Zeichen als Pixelbild (Fenster-, Taskleisten- und Programm-Symbol):
-//! ein flaches oranges Quadrat mit einem dunklen „L“ und einem hellen Quadrat oben rechts
+//! ein flaches blaues Quadrat mit einem dunklen „L“ und einem hellen Quadrat oben rechts
 //! (das Licht in „Luma“). Wird auch von build.rs und vom Installer benutzt, deshalb ohne
 //! Abhängigkeiten.
 
 /// Grundfläche, Buchstabe und Lichtpunkt (RGB) – dieselben Farben wie im Design-System.
-pub const BASE: [f32; 3] = [255.0, 107.0, 26.0];
-pub const INK: [f32; 3] = [23.0, 19.0, 15.0];
-pub const LIGHT: [f32; 3] = [244.0, 239.0, 230.0];
+pub const BASE: [f32; 3] = [43.0, 107.0, 243.0];
+pub const INK: [f32; 3] = [8.0, 13.0, 24.0];
+pub const LIGHT: [f32; 3] = [238.0, 244.0, 255.0];
 
 /// RGBA-Pixel des Zeichens in `size`×`size` (geglättet über 4×4 Unterabtastung).
 pub fn rgba(size: u32) -> Vec<u8> {

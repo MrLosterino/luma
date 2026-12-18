@@ -707,3 +707,5 @@ CS/Min	CS/min
 Ziehen verschiebt, Strg + Mausrad vergrößert, Doppelklick setzt zurück.	Drag to move, Ctrl + mouse wheel to zoom, double-click to reset.
 Reihenfolge ändern: Champion mit der Maus ziehen. Der erste wird zuerst versucht.	Drag a champion with the mouse to change the order. The first one is tried first.
 {} % Siege in den Spielen {} bis {}	{} % wins in games {} to {}
+Farbstimmung aus dem Champion-Bild im Hintergrund	Colour mood from the champion picture in the background
+Sprache & Aussehen	Language & look

@@ -1,5 +1,5 @@
 //! Symbole: die Symbol-Familie „Phosphor“ (Bibliothek egui-phosphor, MIT) als Schrift –
-//! einheitlich, in jeder Farbe und Größe scharf. Aktiv (Orange) = gefüllte Fassung,
+//! einheitlich, in jeder Farbe und Größe scharf. Aktiv (Signalfarbe) = gefüllte Fassung,
 //! sonst Umriss. `h` (0..1) ist Überfahren: das Symbol wird dann etwas größer.
 
 use super::*;

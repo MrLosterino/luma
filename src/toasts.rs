@@ -128,7 +128,7 @@ impl App {
             }
             let col = if t.ok { GOOD } else { LOSS };
             let sq = Rect::from_center_size(pos2(rect.left() + 23.0, rect.center().y), vec2(20.0, 20.0));
-            p.rect_filled(sq, CornerRadius::same(3), col.gamma_multiply(c));
+            p.rect_filled(sq, CornerRadius::same(5), col.gamma_multiply(c));
             let ink = Stroke::new(2.0, INK.gamma_multiply(c));
             let m = sq.center();
             if t.ok {

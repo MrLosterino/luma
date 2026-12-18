@@ -17,6 +17,16 @@ fn nearest(xs: &[f64], x: f64) -> usize {
     (0..xs.len()).min_by(|a, b| (xs[*a] - x).abs().total_cmp(&(xs[*b] - x).abs())).unwrap_or(0)
 }
 
+/// Anfang der Linie bis zum Anteil `t`; das letzte Stück endet genau auf der Strecke.
+fn partial(xs: &[f64], ys: &[f64], t: f32) -> Vec<[f64; 2]> {
+    let at = ((xs.len() - 1) as f64 * t.clamp(0.0, 1.0) as f64).max(0.001);
+    let i = (at.floor() as usize).min(xs.len() - 2);
+    let f = at - i as f64;
+    let mut out: Vec<[f64; 2]> = (0..=i).map(|k| [xs[k], ys[k]]).collect();
+    out.push([xs[i] + (xs[i + 1] - xs[i]) * f, ys[i] + (ys[i + 1] - ys[i]) * f]);
+    out
+}
+
 /// LP-Verlauf über die Zeit. `axes` = großes Diagramm mit Rängen, Datum, Verschieben (ziehen)
 /// und Vergrößern (Strg + Mausrad); sonst die kleine Vorschau. `t` 0..1 zeichnet die Linie auf.
 pub(super) fn lp_plot(ui: &mut Ui, key: &str, pts: &[LpPoint], h: f32, axes: bool, t: f32, off: i32) {
@@ -30,9 +40,8 @@ pub(super) fn lp_plot(ui: &mut Ui, key: &str, pts: &[LpPoint], h: f32, axes: boo
     let hi = (((mx + 15.0) / 100.0).ceil() * 100.0).max(lo + 100.0);
     let last = pts.last().unwrap();
     let col = rgb(stats::tier_color(&last.tier));
-    let n = ((pts.len() as f32 * t.clamp(0.0, 1.0)).ceil() as usize).clamp(2, pts.len());
-    let line: Vec<[f64; 2]> = (0..n).map(|i| [xs[i], ys[i]]).collect();
-    let end = [xs[n - 1], ys[n - 1]];
+    let line = partial(&xs, &ys, t);
+    let end = line[line.len() - 1];
     let wide = hi - lo > 800.0;
     let mut plot = Plot::new(("lp_plot", key))
         .height(h)
@@ -109,10 +118,9 @@ pub(super) fn form_plot(ui: &mut Ui, key: &str, pts: &[f32], window: usize, h: f
     if pts.len() < 2 {
         return;
     }
-    let n = ((pts.len() as f32 * t.clamp(0.0, 1.0)).ceil() as usize).clamp(2, pts.len());
-    let line: Vec<[f64; 2]> = pts.iter().take(n).enumerate().map(|(i, v)| [i as f64, *v as f64]).collect();
     let vals: Vec<f32> = pts.to_vec();
-    let end = line[n - 1];
+    let line = partial(&(0..pts.len()).map(|i| i as f64).collect::<Vec<_>>(), &pts.iter().map(|v| *v as f64).collect::<Vec<_>>(), t);
+    let end = line[line.len() - 1];
     let res = Plot::new(("form_plot", key))
         .height(h)
         .show_x(false)
@@ -193,10 +201,12 @@ fn rate_cell(ui: &mut Ui, wr: f32) {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 20.0), Sense::hover());
     let p = ui.painter();
     p.text(rect.left_center(), Align2::LEFT_CENTER, format!("{wr:.1} %"), bold(13.5), wr_color(wr));
+    // Balken läuft beim Umsortieren zum neuen Wert
+    let wr_bar = spring(ui.ctx(), ui.scope_id().with("rate"), wr, 120.0, 1.0);
     let bar = Rect::from_min_size(pos2(rect.left() + 66.0, rect.center().y - 2.0), vec2((rect.width() - 82.0).clamp(0.0, 160.0), 4.0));
     if bar.width() > 20.0 {
-        p.rect_filled(bar, CornerRadius::same(2), CARD2);
-        p.rect_filled(Rect::from_min_size(bar.min, vec2(bar.width() * (wr / 100.0).clamp(0.0, 1.0), 4.0)), CornerRadius::same(2), wr_color(wr));
+        p.rect_filled(bar, CornerRadius::same(3), CARD2);
+        p.rect_filled(Rect::from_min_size(bar.min, vec2(bar.width() * (wr_bar / 100.0).clamp(0.0, 1.0), 4.0)), CornerRadius::same(3), wr_color(wr));
         // Mitte = 50 %
         p.vline(bar.center().x, (bar.top() - 2.0)..=(bar.bottom() + 2.0), Stroke::new(1.0, MUTED));
     }

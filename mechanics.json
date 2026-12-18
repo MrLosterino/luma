@@ -435,7 +435,8 @@
     {
       "name": "accent colour",
       "group": "look",
-      "value": "#ff6b1a",
+      "value": "#2b6bf3",
+      "source": "LUMA 3.7.0; theme.rs; person: design and contrast colour blue",
       "estimated": true
     },
     {
@@ -753,17 +754,17 @@
     {
       "name": "fade-in maximum duration",
       "group": "look",
-      "value": 0.24,
+      "value": 0.36,
       "unit": "s",
-      "source": "ui.rs appear(): duration × 0.6, clamped 0.08–0.24 s (person: animations lag and take too long)",
+      "source": "ui.rs appear(): duration × 0.9, clamped 0.12–0.36 s",
       "estimated": true
     },
     {
       "name": "fade-in maximum stagger",
       "group": "look",
-      "value": 0.15,
+      "value": 0.22,
       "unit": "s",
-      "source": "ui.rs appear(): delay × 0.5, at most 0.15 s",
+      "source": "ui.rs appear(): delay × 0.7, at most 0.22 s",
       "estimated": true
     },
     {
@@ -816,7 +817,7 @@
     {
       "name": "overview banner height",
       "group": "overview",
-      "value": 104,
+      "value": 132,
       "unit": "px",
       "source": "overview.rs champion_banner(); layout after the old LUMA (picture 18)",
       "estimated": true
@@ -824,7 +825,7 @@
     {
       "name": "overview splash share",
       "group": "overview",
-      "value": 0.68,
+      "value": 0.66,
       "unit": "of banner width",
       "source": "overview.rs champion_banner()",
       "estimated": true
@@ -1456,7 +1457,8 @@
     {
       "name": "background colour",
       "group": "look",
-      "value": "#141210",
+      "value": "#0a0e17",
+      "source": "LUMA 3.7.0; theme.rs; person: design and contrast colour blue",
       "estimated": true
     },
     {
@@ -1649,39 +1651,45 @@
     {
       "name": "card corner radius",
       "group": "look",
-      "value": 6,
+      "value": 14,
       "unit": "px",
+      "source": "LUMA 3.7.0; theme.rs R_CARD",
       "estimated": true
     },
     {
       "name": "control corner radius",
       "group": "look",
-      "value": 4,
+      "value": 8,
       "unit": "px",
+      "source": "LUMA 3.7.0; theme.rs R",
       "estimated": true
     },
     {
       "name": "card colour",
       "group": "look",
-      "value": "#1d1b18",
+      "value": "#121926",
+      "source": "LUMA 3.7.0; theme.rs; person: design and contrast colour blue",
       "estimated": true
     },
     {
       "name": "text colour",
       "group": "look",
-      "value": "#f4efe6",
+      "value": "#eef4ff",
+      "source": "LUMA 3.7.0; theme.rs; person: design and contrast colour blue",
       "estimated": true
     },
     {
       "name": "win colour",
       "group": "look",
-      "value": "#6fa8dc",
+      "value": "#5cc2ff",
+      "source": "LUMA 3.7.0; theme.rs; person: design and contrast colour blue",
       "estimated": true
     },
     {
       "name": "loss colour",
       "group": "look",
-      "value": "#e3544f",
+      "value": "#f0626b",
+      "source": "LUMA 3.7.0; theme.rs; person: design and contrast colour blue",
       "estimated": true
     },
     {
@@ -1701,8 +1709,9 @@
     {
       "name": "banner picture minimum left",
       "group": "look",
-      "value": 430,
+      "value": 400,
       "unit": "px",
+      "source": "LUMA 3.7.0; overview.rs champion_banner()",
       "estimated": true
     },
     {
@@ -1769,6 +1778,94 @@
       "group": "look",
       "value": "most games first",
       "source": "LUMA 3.6.0; ui.rs pool_sort",
+      "estimated": true
+    },
+    {
+      "name": "card reveal time",
+      "group": "look",
+      "value": 0.42,
+      "unit": "s",
+      "source": "LUMA 3.7.0; motion.rs REVEAL",
+      "estimated": true
+    },
+    {
+      "name": "card reveal spread",
+      "group": "look",
+      "value": 0.18,
+      "unit": "s",
+      "source": "LUMA 3.7.0; motion.rs REVEAL_SPREAD",
+      "estimated": true
+    },
+    {
+      "name": "card reveal distance",
+      "group": "look",
+      "value": 26,
+      "unit": "px",
+      "source": "LUMA 3.7.0; motion.rs reveal()",
+      "estimated": true
+    },
+    {
+      "name": "colour mood fade",
+      "group": "look",
+      "value": 0.7,
+      "unit": "s",
+      "source": "LUMA 3.7.0; motion.rs MOOD_FADE",
+      "estimated": true
+    },
+    {
+      "name": "colour mood height",
+      "group": "look",
+      "value": 760,
+      "unit": "px",
+      "source": "LUMA 3.7.0; motion.rs backdrop()",
+      "estimated": true
+    },
+    {
+      "name": "colour mood strength",
+      "group": "look",
+      "value": 0.34,
+      "unit": "of full opacity at the top",
+      "source": "LUMA 3.7.0; motion.rs backdrop()",
+      "estimated": true
+    },
+    {
+      "name": "splash picture move-in",
+      "group": "look",
+      "value": 0.8,
+      "unit": "s",
+      "source": "LUMA 3.7.0; motion.rs splash()",
+      "estimated": true
+    },
+    {
+      "name": "hover lift",
+      "group": "look",
+      "value": 2,
+      "unit": "px",
+      "source": "LUMA 3.7.0; motion.rs lift()",
+      "estimated": true
+    },
+    {
+      "name": "switch spring",
+      "group": "look",
+      "value": "420 / 0.62",
+      "unit": "stiffness / damping",
+      "source": "LUMA 3.7.0; ui.rs toggle",
+      "estimated": true
+    },
+    {
+      "name": "button spring",
+      "group": "look",
+      "value": "900 / 0.5",
+      "unit": "stiffness / damping",
+      "source": "LUMA 3.7.0; theme.rs btn",
+      "estimated": true
+    },
+    {
+      "name": "marker spring",
+      "group": "look",
+      "value": "260 and 620 / 0.82",
+      "unit": "stiffness / damping",
+      "source": "LUMA 3.7.0; motion.rs elastic()",
       "estimated": true
     }
   ]

@@ -444,15 +444,19 @@ impl App {
             ui.multiply_opacity(t);
             card(ui, |ui| {
                 ui.set_width(ui.available_width());
+                let full = header_rect(ui, "chead", 16.0, 92.0).shrink(1.0);
+                ui.painter().rect_filled(full, CornerRadius::same(R_CARD), CARD);
+                // das Bild steht zwischen Name und Zahlen und läuft nach beiden Seiten aus
+                self.splash(ui, full.with_max_x(full.right() - 400.0), champ, 270.0, 1.0);
                 ui.horizontal(|ui| {
-                    let ir = self.champ_icon(ui, champ, 76.0);
+                    let ir = self.champ_icon(ui, champ, 92.0);
                     if let Some(tr_) = tier {
                         tier_badge_at(ui.painter(), Rect::from_center_size(ir.rect.right_bottom() - vec2(4.0, 4.0), vec2(26.0, 26.0)), tr_);
                     }
                     ui.add_space(10.0);
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 2.0;
-                        ui.label(rt(ddragon::champion_name(champ)).size(26.0).head().color(TEXT));
+                        ui.label(rt(ddragon::champion_name(champ)).size(34.0).head().color(TEXT));
                         if let Some(c) = &info {
                             let mut tags: Vec<String> = c.tags.iter().map(|x| tr(class_de(x))).collect();
                             if let Some(r) = data.main_role.get(&champ).filter(|_| mode == 0) {
@@ -495,8 +499,9 @@ impl App {
             let hv = ui.ctx().animate_bool_with_time(resp.id.with("h"), resp.hovered(), 0.12);
             let sel = ui.ctx().animate_bool_with_time(resp.id.with("s"), i == mode, 0.18);
             let p = ui.painter();
-            p.rect_filled(rect, CornerRadius::same(R), lerp_color(CARD, CARD2, hv.max(sel)));
-            p.rect_stroke(rect, CornerRadius::same(R), Stroke::new(1.0 + 0.5 * sel, lerp_color(HAIRLINE, TEXT, sel)), egui::StrokeKind::Inside);
+            let rect = lift(p, rect, R_CARD, hv * (1.0 - sel));
+            p.rect_filled(rect, CornerRadius::same(R_CARD), lerp_color(SURFACE, CARD2, hv.max(sel)));
+            p.rect_stroke(rect, CornerRadius::same(R_CARD), Stroke::new(1.0 + 0.5 * sel, lerp_color(HAIRLINE, ACCENT, sel)), egui::StrokeKind::Inside);
             let (mg, mw) = data.counts[i].get(&champ).copied().unwrap_or((0, 0));
             p.text(pos2(rect.left() + 14.0, rect.top() + 9.0), Align2::LEFT_TOP, tr(MODE_SHORT[i]), bold(13.0), lerp_color(SUB, TEXT, sel));
             if mg > 0 {
@@ -612,7 +617,7 @@ impl App {
                     let (tag, col) = if meta_build { ("Meta", GOLD) } else { ("Off-Meta", TEAL) };
                     let g = ui.painter().layout_no_wrap(tr(tag), bold(12.0), INK);
                     let (r, _) = ui.allocate_exact_size(g.size() + vec2(14.0, 4.0), Sense::hover());
-                    ui.painter().rect_filled(r, CornerRadius::same(3), col);
+                    ui.painter().rect_filled(r, CornerRadius::same(5), col);
                     ui.painter().galley(r.min + vec2(7.0, 2.0), g, INK);
                     ui.label(rt(st.map_or("Build", |s| s.label())).size(18.0).head().color(TEXT));
                     if let Some(s) = st {
@@ -748,7 +753,7 @@ fn item_group(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui)) {
 fn tier_badge_at(p: &egui::Painter, rect: Rect, tier: usize) {
     let tier = tier.min(meta::TIERS.len() - 1);
     let col = super::pages::TIER_COLORS[tier];
-    p.rect_filled(rect, CornerRadius::same(3), col);
+    p.rect_filled(rect, CornerRadius::same(5), col);
     p.text(rect.center(), Align2::CENTER_CENTER, meta::TIERS[tier], bold(rect.height() * if meta::TIERS[tier].len() > 1 { 0.54 } else { 0.64 }), INK);
 }
 

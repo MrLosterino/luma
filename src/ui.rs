@@ -39,12 +39,15 @@ mod extras;
 pub mod glyphs;
 #[path = "theme.rs"]
 pub mod theme;
+#[path = "motion.rs"]
+pub mod motion;
 #[path = "palette.rs"]
 pub mod palette;
 #[path = "toasts.rs"]
 mod toasts;
 use glyphs::Icon;
 pub use theme::*;
+use motion::*;
 use toasts::Toast;
 
 /// Das LUMA-Fenster ist gerade vorne (dann keine Windows-Meldungen).
@@ -94,10 +97,12 @@ pub struct DrawStats {
     pub profile_sections: usize,
     pub match_cards: usize,
     pub pool_cards: usize,
+    /// Große Champion-Bilder und Farbstimmung dahinter.
+    pub splashes: usize,
+    pub mood: bool,
     /// Ziehbare Einträge der Pick-&-Ban-Listen.
     pub drag_chips: Vec<egui::Pos2>,
-    /// Diagramme aus egui_plot und Zeilen der Tier-Tabelle.
-    pub plots: usize,
+    /// Zeilen der Tier-Tabelle.
     pub table_rows: usize,
     pub lp_chart: bool,
     /// Meta-Seiten: gezeichnet, Champions der Tier-Liste, Augment-Karten, TFT-Items, News-Blöcke, Pick-&-Ban-Listen.
@@ -253,6 +258,9 @@ pub struct App {
     frame: u64,
     last_page: Page,
     page_at: f64,
+    /// Sichtbare Ansicht (Seite, Reiter, Filter …): ändert sie sich, taucht ihr Inhalt neu auf.
+    view: u64,
+    mood: motion::Mood,
     last_phase: String,
     phase_at: f64,
     /// Zuletzt gezeigter Spieler im Seitenfeld (damit es beim Zuklappen nicht leer ist).
@@ -328,6 +336,8 @@ impl App {
             frame: 0,
             last_page: Page::Live,
             page_at: 0.0,
+            view: 0,
+            mood: Default::default(),
             last_phase: String::new(),
             phase_at: -10.0,
             detail_shown: None,
@@ -480,7 +490,7 @@ impl App {
                 crate::update::Status::Idle => (String::new(), MUTED),
                 crate::update::Status::Checking => ("Suche nach Updates …".to_string(), SUB),
                 crate::update::Status::UpToDate(v) => (format!("✓ Du hast die neueste Version (gefunden: {v})."), GOOD),
-                crate::update::Status::Found(c) => (format!("Neue Version {} gefunden ({}).", c.version, if c.setup { "Installer" } else { "Programmdatei" }), ACCENT),
+                crate::update::Status::Found(c) => (format!("Neue Version {} gefunden ({}).", c.version, if c.setup { "Installer" } else { "Programmdatei" }), ACCENT_LIGHT),
                 crate::update::Status::Applying => ("Update wird eingespielt …".to_string(), SUB),
                 crate::update::Status::Ready(_, v) => (format!("✓ LUMA {v} ist eingespielt – zum Abschließen neu starten."), GOOD),
                 crate::update::Status::Failed(e) => (format!("✗ {e}"), LOSS),
@@ -525,9 +535,9 @@ impl App {
         if reduced_motion() {
             return 1.0;
         }
-        // kurz und knapp: Staffelung höchstens 0,15 s, Einblenden höchstens ~0,2 s
-        let delay = (delay * 0.5).min(0.15);
-        let dur = (dur * 0.6).clamp(0.08, 0.24);
+        // spürbar, aber kurz: Staffelung höchstens 0,22 s, Einblenden höchstens 0,36 s
+        let delay = (delay * 0.7).min(0.22);
+        let dur = (dur * 0.9).clamp(0.12, 0.36);
         let now = ui.input(|i| i.time);
         let e = self.anim.entry(id).or_insert((now, self.frame));
         e.1 = self.frame;
@@ -536,7 +546,7 @@ impl App {
             self.drawn.animating += 1;
             ui.ctx().request_repaint();
         }
-        ease_out(t)
+        ease_expo(t)
     }
 
     /// Wie `appear`, aber nur in der ersten Sekunde nach dem Öffnen der Seite: was danach dazukommt
@@ -552,7 +562,7 @@ impl App {
 
     /// Zahl, die beim Erscheinen hochzählt und Änderungen weich nachzieht.
     fn count(&mut self, ui: &Ui, key: impl std::hash::Hash + Clone + std::fmt::Debug, target: f32) -> f32 {
-        let t = self.appear(ui, ("count", key.clone()), 0.05, 0.7);
+        let t = self.grow(ui, ("count", key.clone()), 0.05, 0.6);
         let smooth = ui.ctx().animate_value_with_time(egui::Id::new(("countv", key)), target, 0.25);
         smooth * t
     }
@@ -661,6 +671,37 @@ impl App {
             self.last_page = self.page;
             self.page_at = now;
         }
+        // Andere Ansicht auf derselben Seite (Reiter, Filter, Champion): auch sie taucht auf
+        let view = {
+            use std::hash::{Hash, Hasher};
+            let m = &self.meta;
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            (self.page as u8, self.profile_tab, self.pool_cards, &s.phase).hash(&mut h);
+            (m.tier_mode, m.tier_role, m.tier_table, m.champ_sel, m.champ_mode, m.champ_list_mode, m.champ_sort, m.tft_tab, m.aug_champ).hash(&mut h);
+            h.finish()
+        };
+        if view != self.view {
+            self.view = view;
+            view_changed(now);
+        }
+        // Prüfbild mitten im Auftauchen: LUMA_SHOT_T=<Sekunden nach dem Wechsel>;
+        // LUMA_SHOT_PHASE=Matchmaking|ReadyCheck zeigt diesen Zustand
+        if self.screenshot.is_some() {
+            if let Some(t) = std::env::var("LUMA_SHOT_T").ok().and_then(|v| v.parse::<f64>().ok()) {
+                view_changed(now - t);
+            }
+            if let Ok(p) = std::env::var("LUMA_SHOT_PHASE") {
+                self.test_phase = Some(p);
+                s.queue_secs = s.queue_secs.or(Some(42.0));
+                s.game_time = None;
+            }
+        }
+        // Farbstimmung am Anfang: dein meistgespielter Champion
+        if self.mood.unset() {
+            if let Some(StatsState::Ready(me)) = s.stats.get(&s.me_puuid) {
+                self.mood.start(favourite(me));
+            }
+        }
         if s.phase != self.last_phase {
             self.last_phase = s.phase.clone();
             self.phase_at = now;
@@ -714,6 +755,7 @@ impl App {
         egui::CentralPanel::default()
             .frame(Frame::NONE.fill(BG).inner_margin(Margin::symmetric(22, 16)))
             .show(root, |ui| {
+                self.backdrop(ui, ui.max_rect().expand2(vec2(22.0, 16.0)), now);
                 self.status_bar(ui, &s);
                 ui.add_space(12.0);
                 // Seitenwechsel: kurz einblenden
@@ -994,9 +1036,10 @@ impl App {
 
         // Markierung der aktiven Seite gleitet zur neuen Seite
         if let Some(r) = active_rect {
-            let y = ctx.animate_value_with_time(egui::Id::new("nav_indicator"), r.top(), 0.22);
-            let ind = Rect::from_min_size(pos2(r.left(), y), r.size());
-            ui.painter().set(indicator_layer, egui::Shape::rect_filled(ind, CornerRadius::same(R), CARD2));
+            let (a, b) = elastic(&ctx, egui::Id::new("nav_indicator"), r.top(), r.bottom());
+            let ind = Rect::from_min_max(pos2(r.left(), a), pos2(r.right(), b));
+            let bar = Rect::from_min_max(pos2(r.left(), a + 8.0), pos2(r.left() + 3.0, b - 8.0));
+            ui.painter().set(indicator_layer, egui::Shape::Vec(vec![egui::Shape::rect_filled(ind, CornerRadius::same(R), CARD2), egui::Shape::rect_filled(bar, CornerRadius::same(3), ACCENT)]));
         }
 
         // Fuß: Verbindung, Einstellungen, Protokoll, Einklappen
@@ -1081,7 +1124,9 @@ impl App {
         }
         let icon_x = 16.0 + c * (rect.width() / 2.0 - 16.0);
         let cy = rect.top() + 16.5 * o;
-        glyphs::draw(&painter, pos2(rect.left() + icon_x + dx, cy), 16.0 * o.max(0.01), glyph, col_icon, h);
+        // das Symbol der neuen Seite hüpft einmal kurz
+        let pop = if active && !reduced_motion() { (a * std::f32::consts::PI).sin() * 0.28 } else { 0.0 };
+        glyphs::draw(&painter, pos2(rect.left() + icon_x + dx, cy), 16.0 * o.max(0.01) * (1.0 + pop), glyph, col_icon, h);
         if o > 0.5 {
             self.drawn.nav_icons += 1;
         }
@@ -1149,7 +1194,8 @@ impl App {
                 self.drawn.ready_check = true;
                 let sub = if s.ready_note.is_empty() { "Wird angenommen …".to_string() } else { s.ready_note.clone() };
                 self.drawn.found_panel = true;
-                hero_found(ui, "Spiel gefunden!", &sub);
+                let age = (ui.input(|i| i.time) - self.phase_at) as f32;
+                hero_found(ui, "Spiel gefunden!", &sub, age);
                 self.idle_extras(ui, s);
             }
             "Matchmaking" => {
@@ -1321,9 +1367,10 @@ impl App {
         let h = ui.ctx().animate_bool_with_time(resp.id.with("hover"), resp.hovered(), 0.15);
         let sel = ui.ctx().animate_bool_with_time(resp.id.with("sel"), selected, 0.2);
         let rect = rect.translate(vec2((1.0 - t) * 12.0, 0.0));
-        let fill = lerp_color(lerp_color(CARD, CARD2, h), CARD2, sel);
+        let rect = lift(ui.painter(), rect, R, h);
+        let fill = lerp_color(lerp_color(SURFACE, CARD2, h), CARD2, sel);
         ui.painter().rect_filled(rect, CornerRadius::same(R), fill);
-        ui.painter().rect_stroke(rect, CornerRadius::same(R), Stroke::new(1.0, lerp_color(HAIRLINE, TEXT, sel)), egui::StrokeKind::Inside);
+        ui.painter().rect_stroke(rect, CornerRadius::same(R), Stroke::new(1.0, lerp_color(HAIRLINE, ACCENT, sel)), egui::StrokeKind::Inside);
         if party.is_some() {
             self.drawn.party_rows += 1;
         }
@@ -1427,7 +1474,7 @@ impl App {
                     continue;
                 }
                 let r = Rect::from_min_size(pos2(right - w, y), vec2(w, chip_h));
-                ui.painter().rect_filled(r, CornerRadius::same(3), alpha(col, if link { 40 } else { 26 }));
+                ui.painter().rect_filled(r, CornerRadius::same(5), alpha(col, if link { 40 } else { 26 }));
                 if link {
                     link_icon(ui.painter(), pos2(r.left() + 12.0, r.center().y), col);
                 }
@@ -1627,7 +1674,7 @@ impl App {
         let mut row_i = 0usize;
         ui.multiply_opacity(grow);
         ui.add_space((1.0 - grow) * 10.0);
-        Frame::NONE.fill(CARD).corner_radius(R).inner_margin(Margin::same(8)).show(ui, |ui| {
+        Frame::NONE.fill(SURFACE).corner_radius(R).inner_margin(Margin::same(8)).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.label(rt(format!("{} · {}:{:02} min · {}", stats::queue_name(g.queue_id, &g.mode), g.duration_s / 60, g.duration_s % 60, ago(g.created_ms))).size(11.5).color(MUTED));
             for (n, team) in g.teams.iter().enumerate() {
@@ -1701,9 +1748,9 @@ impl App {
                         let (bar, _) = ui.allocate_exact_size(vec2(70.0, 26.0), Sense::hover());
                         ui.painter().text(bar.center_top() + vec2(0.0, 1.0), Align2::CENTER_TOP, tr(&(thousands(pl.damage))), FontId::proportional(11.5), TEXT);
                         let track = Rect::from_min_size(pos2(bar.left(), bar.bottom() - 5.0), vec2(bar.width(), 4.0));
-                        ui.painter().rect_filled(track, CornerRadius::same(2), CARD2);
+                        ui.painter().rect_filled(track, CornerRadius::same(3), CARD2);
                         let fill = Rect::from_min_size(track.min, vec2(track.width() * (pl.damage as f32 / max_dmg).clamp(0.0, 1.0) * row_t, 4.0));
-                        ui.painter().rect_filled(fill, CornerRadius::same(2), tcol);
+                        ui.painter().rect_filled(fill, CornerRadius::same(3), tcol);
                     });
                     ui.add_space(2.0);
                 }
@@ -2016,7 +2063,7 @@ impl App {
         ui.add_space(10.0);
         card(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.label(rt("Sprache").size(15.0).bold().color(TEXT));
+            ui.label(rt("Sprache & Aussehen").size(15.0).bold().color(TEXT));
             ui.horizontal(|ui| {
                 for (code, name) in crate::i18n::LANGUAGES {
                     let on = self.settings.language == code;
@@ -2028,6 +2075,7 @@ impl App {
                 }
             });
             ui.label(rt("Gilt sofort für die ganze App; Champion-, Item- und Runennamen werden in der neuen Sprache nachgeladen.").size(11.5).color(MUTED));
+            changed |= setting_toggle(ui, "Farbstimmung aus dem Champion-Bild im Hintergrund", &mut self.settings.mood);
         });
         ui.add_space(10.0);
         changed |= self.update_card(ui);
@@ -2214,11 +2262,15 @@ impl App {
     fn icon(&mut self, ui: &mut Ui, key: &str, url: Option<String>, size: f32, fallback: &str) -> egui::Response {
         let (rect, resp) = ui.allocate_exact_size(vec2(size, size), Sense::hover());
         let tex = self.icons.get(key, url);
-        let r = CornerRadius::same(if size >= 30.0 { R } else { 3 });
+        let r = CornerRadius::same((size * 0.2).clamp(4.0, 12.0) as u8);
         ui.painter().rect_filled(rect, r, CARD2);
         match tex {
             Some(t) => {
-                egui::Image::from_texture((t.id(), vec2(size, size))).corner_radius(r).paint_at(ui, rect);
+                // ohne den schwarzen Bildrand; beim Zeigen kommt das Bild näher
+                let over = spring(ui.ctx(), resp.id.with("zoom"), if resp.contains_pointer() { 1.0 } else { 0.0 }, 320.0, 0.7);
+                let cut = if key.starts_with("rune") { 0.0 } else { 0.045 } + over * 0.07;
+                let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)).shrink(cut);
+                ui.painter().add(egui::epaint::RectShape::filled(rect, r, Color32::WHITE).with_texture(t.id(), uv));
             }
             None => {
                 ui.painter().rect_stroke(rect, r, Stroke::new(1.0, BORDER), egui::StrokeKind::Inside);
@@ -2315,7 +2367,7 @@ pub fn ambient_decor(ui: &Ui) -> bool {
 fn skeleton(ui: &mut Ui, w: f32, h: f32) {
     let (r, _) = ui.allocate_exact_size(vec2(w, h), Sense::hover());
     let wave = if reduced_motion() { 0.5 } else { 0.5 + 0.5 * (ui.input(|i| i.time) as f32 * 4.0).sin() };
-    ui.painter().rect_filled(r, CornerRadius::same(2), lerp_color(CARD2, BORDER, wave));
+    ui.painter().rect_filled(r, CornerRadius::same(3), lerp_color(CARD2, BORDER, wave));
     if !reduced_motion() {
         ambient(ui);
     }
@@ -2352,9 +2404,9 @@ fn autostart_present() -> bool {
 /// Laufender Balken (Suche, Annahme); steht bei „Animationen aus“ als voller Strich still.
 fn running_bar(ui: &mut Ui, h: f32, track: Color32, col: Color32) {
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::hover());
-    ui.painter().rect_filled(r, CornerRadius::ZERO, track);
+    ui.painter().rect_filled(r, CornerRadius::same(5), track);
     if reduced_motion() {
-        ui.painter().rect_filled(r, CornerRadius::ZERO, col);
+        ui.painter().rect_filled(r, CornerRadius::same(5), col);
         return;
     }
     ambient(ui);
@@ -2363,53 +2415,78 @@ fn running_bar(ui: &mut Ui, h: f32, track: Color32, col: Color32) {
     let x = r.left() - w + (r.width() + w) * ((time * 0.6) % 1.0);
     let seg = Rect::from_min_max(pos2(x.max(r.left()), r.top()), pos2((x + w).min(r.right()), r.bottom()));
     if seg.width() > 0.0 {
-        ui.painter().rect_filled(seg, CornerRadius::ZERO, col);
+        ui.painter().rect_filled(seg, CornerRadius::same(5), col);
     }
 }
 
 /// Ruhiger Zustand der Startseite: Überschrift und ein Satz, ohne Kasten.
 fn hero(ui: &mut Ui, title: &str, sub: &str) {
-    ui.add_space(6.0);
-    ui.label(rt(title).size(32.0).head().color(TEXT));
-    ui.label(rt(sub).size(14.5).color(SUB));
-    ui.add_space(4.0);
-}
-
-/// Suche läuft: Überschrift, Wartezeit groß daneben, darunter ein laufender Strich.
-fn hero_search(ui: &mut Ui, title: &str, sub: &str, secs: Option<i64>) {
-    ui.add_space(6.0);
-    ui.horizontal(|ui| {
-        ui.vertical(|ui| {
-            ui.label(rt(title).size(32.0).head().color(TEXT));
-            ui.label(rt(sub).size(14.5).color(SUB));
-        });
-        if let Some(q) = secs {
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                roll(ui, "queue_clock", &format!("{}:{:02}", q / 60, q % 60), head(44.0), TEXT);
-            });
-        }
+    ui.add_space(8.0);
+    reveal(ui, |ui| {
+        ui.label(rt(title).size(38.0).head().color(TEXT));
+        ui.label(rt(sub).size(14.5).color(SUB));
     });
     ui.add_space(6.0);
-    running_bar(ui, 3.0, CARD2, ACCENT);
 }
 
-/// „Spiel gefunden!“ – das einzige laute Element in LUMA: volle orange Fläche, dunkle Schrift.
-fn hero_found(ui: &mut Ui, title: &str, sub: &str) {
-    Frame::NONE.fill(ACCENT).corner_radius(R_CARD).inner_margin(Margin::symmetric(24, 20)).show(ui, |ui| {
-        ui.set_width(ui.available_width());
-        ui.label(rt(title).size(44.0).head().color(INK));
-        ui.label(rt(sub).size(15.5).bold().color(INK));
-        ui.add_space(12.0);
-        running_bar(ui, 5.0, alpha(INK, 60), INK);
+/// Suche läuft: rechts die Wartezeit in einem laufenden Ring, von dem Wellen ausgehen.
+fn hero_search(ui: &mut Ui, title: &str, sub: &str, secs: Option<i64>) {
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 168.0), Sense::hover());
+    let cr = CornerRadius::same(R_CARD);
+    ui.painter().rect_filled(rect, cr, SURFACE);
+    let c = pos2(rect.right() - 110.0, rect.center().y);
+    ripples(ui, rect.shrink(1.0), c, 58.0, 300.0, ACCENT, 5.0);
+    ui.painter().rect_stroke(rect, cr, Stroke::new(1.0, HAIRLINE), egui::StrokeKind::Inside);
+    let time = if reduced_motion() { 0.0 } else { ui.input(|i| i.time) as f32 };
+    ui.painter().circle(c, 58.0, CARD2, Stroke::new(4.0, BORDER));
+    profile::arc(ui.painter(), c, 58.0, time * 2.2, time * 2.2 + 1.9 + 0.7 * (time * 1.3).sin(), Stroke::new(4.0, ACCENT));
+    if let Some(q) = secs {
+        let text = format!("{}:{:02}", q / 60, q % 60);
+        // gleich breite Ziffern: Breite wie beim Zeichnen messen
+        let w: f32 = text.chars().map(|x| ui.painter().layout_no_wrap(if x.is_ascii_digit() { '0' } else { x }.to_string(), head(36.0), TEXT).size().x).sum();
+        let mut ch = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_center_size(c, vec2(w, 44.0))).layout(Layout::left_to_right(Align::Center)));
+        roll(&mut ch, "queue_clock", &text, head(36.0), TEXT);
+    }
+    let left = Rect::from_min_max(rect.min + vec2(26.0, 0.0), pos2(c.x - 80.0, rect.bottom()));
+    let mut ch = ui.new_child(egui::UiBuilder::new().max_rect(left.with_min_y(rect.center().y - 40.0)).layout(Layout::top_down(Align::Min)));
+    ch.add(egui::Label::new(rt(title).size(38.0).head().color(TEXT)).truncate());
+    ch.add(egui::Label::new(rt(sub).size(14.5).color(SUB)).wrap());
+}
+
+/// „Spiel gefunden!“ – das lauteste Element in LUMA: volle blaue Fläche, die mit Schwung
+/// aufspringt, dazu Wellen. `age` = Sekunden seit dem Fund.
+fn hero_found(ui: &mut Ui, title: &str, sub: &str, age: f32) {
+    let k = if reduced_motion() { 1.0 } else { ease_back(age / 0.5) };
+    if k != 1.0 {
+        ui.ctx().request_repaint();
+    }
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 190.0), Sense::hover());
+    let zoom = 0.94 + 0.06 * k;
+    let tf = egui::emath::TSTransform::new(rect.center().to_vec2() * (1.0 - zoom), zoom);
+    ui.with_visual_transform(tf, |ui| {
+        ui.painter().rect_filled(rect, CornerRadius::same(R_CARD), ACCENT);
+        let c = pos2(rect.right() - 130.0, rect.center().y);
+        ripples(ui, rect, c, 52.0, rect.width() * 0.8, ON_ACCENT, 2.4);
+        ui.painter().circle_filled(c, 52.0, ON_ACCENT);
+        let beat = if reduced_motion() { 0.0 } else { (ui.input(|i| i.time) as f32 * 5.2).sin().max(0.0) * 0.12 };
+        glyphs::draw_code(ui.painter(), c, 50.0 * (1.0 + beat), glyphs::ic::CHECK_FAT, ACCENT, true);
+        let left = Rect::from_min_max(rect.min + vec2(28.0, 0.0), pos2(c.x - 70.0, rect.bottom()));
+        let mut ch = ui.new_child(egui::UiBuilder::new().max_rect(left.with_min_y(rect.center().y - 52.0)).layout(Layout::top_down(Align::Min)));
+        ch.add(egui::Label::new(rt(title).size(54.0).head().color(ON_ACCENT)).truncate());
+        ch.add(egui::Label::new(rt(sub).size(15.5).bold().color(ON_ACCENT)).truncate());
+        let mut bar = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_max(pos2(left.left(), rect.bottom() - 30.0), pos2(c.x - 90.0, rect.bottom() - 24.0))));
+        running_bar(&mut bar, 5.0, alpha(ON_ACCENT, 70), ON_ACCENT);
     });
 }
 
 /// Seitenkopf: Überschrift links, darunter höchstens ein Satz.
 fn page_title(ui: &mut Ui, title: &str, sub: &str) {
-    ui.label(rt(title).size(27.0).head().color(TEXT));
-    if !sub.is_empty() {
-        ui.add(egui::Label::new(rt(sub).size(13.5).color(MUTED)).wrap());
-    }
+    reveal(ui, |ui| {
+        ui.label(rt(title).size(30.0).head().color(TEXT));
+        if !sub.is_empty() {
+            ui.add(egui::Label::new(rt(sub).size(13.5).color(MUTED)).wrap());
+        }
+    });
     ui.add_space(10.0);
 }
 
@@ -2428,7 +2505,7 @@ fn sub_label(ui: &mut Ui, t: &str) {
 /// Schritt-Nummer oben links auf einem Item (Kaufreihenfolge): helles Quadrat, dunkle Ziffer.
 fn step_number(p: &egui::Painter, icon: Rect, n: usize) {
     let r = Rect::from_min_size(icon.left_top() - vec2(4.0, 4.0), vec2(16.0, 16.0));
-    p.rect_filled(r, CornerRadius::same(3), TEXT);
+    p.rect_filled(r, CornerRadius::same(5), TEXT);
     p.text(r.center(), Align2::CENTER_CENTER, n.to_string(), bold(11.0), INK);
 }
 
@@ -2441,8 +2518,9 @@ fn rule(ui: &mut Ui) {
 /// Ergebnis-Quadrat „S“/„N“ (englisch W/L) wie in der alten LUMA; Remake grau mit Strich.
 fn result_square(ui: &mut Ui, win: bool, remake: bool, size: f32) -> egui::Response {
     let (r, resp) = ui.allocate_exact_size(vec2(size, size), Sense::hover());
+    let cr = CornerRadius::same((size * 0.26) as u8);
     let (col, t) = if remake { (BORDER, "–".to_string()) } else if win { (WIN, tr("S")) } else { (LOSS, tr("N")) };
-    ui.painter().rect_filled(r, CornerRadius::same(3), col);
+    ui.painter().rect_filled(r, cr, col);
     ui.painter().text(r.center(), Align2::CENTER_CENTER, t, bold(size * 0.56), if remake { SUB } else { INK });
     resp
 }
@@ -2490,7 +2568,7 @@ fn team_header(ui: &mut Ui, title: &str, color: Color32, team: &[Slot]) {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 8.0;
         let (r, _) = ui.allocate_exact_size(vec2(10.0, 18.0), Sense::hover());
-        ui.painter().rect_filled(Rect::from_center_size(r.center(), vec2(9.0, 9.0)), CornerRadius::same(1), color);
+        ui.painter().rect_filled(Rect::from_center_size(r.center(), vec2(9.0, 9.0)), CornerRadius::same(3), color);
         ui.label(rt(title).size(17.0).head().color(TEXT));
         if team.iter().any(|s| s.live.is_some()) {
             let kills: i64 = team.iter().filter_map(|s| s.live.as_ref()).map(|l| l.kills).sum();
@@ -2501,7 +2579,7 @@ fn team_header(ui: &mut Ui, title: &str, color: Color32, team: &[Slot]) {
 }
 
 fn chip(ui: &mut Ui, text: &str, color: Color32) {
-    Frame::NONE.fill(CARD2).corner_radius(3).inner_margin(Margin::symmetric(7, 3)).show(ui, |ui| {
+    Frame::NONE.fill(CARD2).corner_radius(7).inner_margin(Margin::symmetric(8, 3)).show(ui, |ui| {
         ui.label(rt(text).size(11.5).color(color));
     });
 }
@@ -2538,7 +2616,7 @@ fn tile(ui: &mut Ui, label: &str, big: &str, small: &str, color: Color32) {
 
 /// Kachel mit fester Breite (0 = so breit wie der Inhalt).
 fn tile_w(ui: &mut Ui, w: f32, label: &str, big: &str, small: &str, color: Color32) {
-    Frame::NONE.fill(CARD).corner_radius(R).stroke(Stroke::new(1.0, HAIRLINE)).inner_margin(Margin::symmetric(12, 8)).show(ui, |ui| {
+    Frame::NONE.fill(SURFACE).corner_radius(R).stroke(Stroke::new(1.0, HAIRLINE)).inner_margin(Margin::symmetric(12, 8)).show(ui, |ui| {
         if w > 0.0 {
             ui.set_width(w - 26.0);
         } else {
@@ -2574,13 +2652,17 @@ pub fn toggle(ui: &mut Ui, on: &mut bool) -> egui::Response {
         *on = !*on;
         resp.mark_changed();
     }
-    let t = ui.ctx().animate_bool_responsive(resp.id, *on);
+    let goal = if *on { 1.0 } else { 0.0 };
+    let s = spring(ui.ctx(), resp.id.with("knob"), goal, 420.0, 0.62);
+    let t = s.clamp(0.0, 1.0);
     let h = ui.ctx().animate_bool_with_time(resp.id.with("h"), resp.hovered(), 0.12);
-    // an = hell mit dunklem Knopf (Orange bleibt der wichtigsten Aktion vorbehalten)
-    ui.painter().rect_filled(rect, CornerRadius::same(10), lerp_color(lerp_color(CARD2, HOVER, h), TEXT, t));
-    ui.painter().rect_stroke(rect, CornerRadius::same(10), Stroke::new(1.0, lerp_color(BORDER, TEXT, t)), egui::StrokeKind::Inside);
-    let x = egui::lerp((rect.left() + 10.0)..=(rect.right() - 10.0), t);
-    ui.painter().circle_filled(pos2(x, rect.center().y), 6.5, lerp_color(MUTED, INK, t));
+    // an = Signalfarbe mit weißem Knopf
+    ui.painter().rect_filled(rect, CornerRadius::same(10), lerp_color(lerp_color(CARD2, HOVER, h), ACCENT, t));
+    ui.painter().rect_stroke(rect, CornerRadius::same(10), Stroke::new(1.0, lerp_color(BORDER, ACCENT, t)), egui::StrokeKind::Inside);
+    // der Knopf dehnt sich unterwegs und federt am Ziel leicht nach
+    let x = egui::lerp((rect.left() + 10.0)..=(rect.right() - 10.0), s.clamp(-0.08, 1.08));
+    let wide = 6.5 + (goal - s).abs().min(0.5) * 5.0;
+    ui.painter().rect_filled(Rect::from_center_size(pos2(x, rect.center().y), vec2(wide * 2.0, 13.0)), CornerRadius::same(7), lerp_color(MUTED, ON_ACCENT, t));
     resp
 }
 

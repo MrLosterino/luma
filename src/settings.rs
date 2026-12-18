@@ -71,6 +71,8 @@ pub struct Settings {
     /// Gewählter Build-Stil je Champion (Schlüssel: Champion-Nummer, Wert: „ap“, „crit“ …);
     /// fehlt einer, gilt der Standard.
     pub build_styles: std::collections::HashMap<String, String>,
+    /// Farbstimmung aus dem Champion-Bild hinter der Seite.
+    pub mood: bool,
 }
 
 impl Default for Settings {
@@ -107,6 +109,7 @@ impl Default for Settings {
             update_auto: true,
             notify_desktop: true,
             build_styles: Default::default(),
+            mood: true,
         }
     }
 }
