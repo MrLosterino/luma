@@ -181,7 +181,11 @@ Modelled on the functions of Blitz's and OP.GG's profile pages (reference pictur
 
 ## Window
 - Opens at 1520 × 940 points (was 1360 × 820), never larger than the screen's work area minus 40 points (`GetSystemMetrics` and the system DPI); minimum 980 × 620.
-- The last size is remembered (`window_size` in settings.json), saved once it has not changed for 1 s.
+- **Place and size (from 3.9.1;** person: "luma soll auch einen kleinen cache haben damit das fenster immer in der größe und an der stelle aufgeht an der der benutzer es auch zu gemacht hat"): kept in a small file of its own, `%APPDATA%\LUMA Companion\window.json` (x, y, width, height in screen pixels, maximised, display scale). Saved when the window closes, and while it is open once place and size have not changed for 1 s (so a crash loses nothing).
+  - The window is put there before it becomes visible. Maximised: opens maximised on the same screen and keeps the size from before for shrinking. Minimised when closed: the place from before counts. Docked to a screen edge: comes back at the same place and size.
+  - If less than 160 × 16 px of the title bar (counted as 32 px high) would be on any connected screen, the window moves completely onto the nearest one and is made no larger than it. If the display scale has changed, the size grows or shrinks with it.
+  - Until 3.9.0 only the size was remembered; it is used once as the starting size. A missing or broken file means the standard size.
+  - Checked with a real window (one screen, 5120 × 1440, 100 %): moved, docked, minimised, maximised, screen gone, broken file. Several screens and other display scales only by calculation.
 - Content follows the window: overview cards and team columns share the width; the profile's left column is 30 % of the width (330–440 px).
 - `dist\LUMA.exe` is a single file that only needs Windows (no extra DLLs): copy it to another computer and start it. `exe-bauen.cmd` builds it again.
 
@@ -292,6 +296,7 @@ Person: "die build, champs, items, ranglisten und augments sollen immer aktualis
 - **When.** One round at start, then the interval after the end of the last round, only while LUMA is open. If something could not be reached, again after 5 min. In ready check, champion select and game (ReadyCheck, ChampSelect, GameStart, InProgress, Reconnect) a due round waits until that is over.
 - **What a round does.** (1) Asks Riot's Data Dragon for the newest version; champions, items, runes and spells are loaded only if it differs. If a part is missing, the old data stays. (2) Asks CommunityDragon for the mark of the augment file and the TFT file (headers only); loads a file only if the mark changed. (3) Renews OP.GG's lists of all 8 modes and up to 80 builds used in this session that are older than the interval, with the usual 250 ms pause; what is opened meanwhile goes first. A round waits for OP.GG at most 180 s.
 - **New patch.** All lists and builds loaded before the patch arrived on this computer count as old, also if it came while LUMA was closed; pictures older than the patch are loaded again in the background, the old picture stays until then; the news are loaded again; a short notification names the patch.
+- **At start** (from 3.9.1) the saved champions and items are used at once and only then the newest version is asked for; before, a slow connection left only the 20 built-in champions until Riot answered.
 - **Switched off.** Champions, items, augments at start (augments and TFT at most once a day), builds and lists once a day when they are looked at.
 - **Checked** with real data on 18 December 2026: everything new in about 11 s, a round without news 0.2 s, a pretended old patch was noticed and replaced. Not seen: a real patch day with LUMA open.
 

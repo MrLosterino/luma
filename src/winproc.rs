@@ -248,23 +248,12 @@ pub fn utc_offset_minutes() -> i32 {
 
 /// Titelleiste des Fensters in LUMAs Farben (Windows 11; ältere Versionen ignorieren es).
 #[cfg(windows)]
-pub fn color_title_bar(title: &str) {
-    #[link(name = "user32")]
-    extern "system" {
-        fn FindWindowW(class: *const u16, title: *const u16) -> isize;
-        fn GetWindowThreadProcessId(hwnd: isize, pid: *mut u32) -> u32;
-    }
+pub fn color_title_bar(hwnd: isize) {
     #[link(name = "dwmapi")]
     extern "system" {
         fn DwmSetWindowAttribute(hwnd: isize, attr: u32, value: *const u32, size: u32) -> i32;
     }
-    let t: Vec<u16> = title.encode_utf16().chain(std::iter::once(0)).collect();
     unsafe {
-        let hwnd = FindWindowW(std::ptr::null(), t.as_ptr());
-        let mut pid = 0;
-        if hwnd == 0 || GetWindowThreadProcessId(hwnd, &mut pid) == 0 || pid != std::process::id() {
-            return;
-        }
         // 20 = dunkel, 35 = Leiste, 36 = Schrift, 34 = Rand (Farben als 0x00BBGGRR)
         for (attr, value) in [(20u32, 1u32), (35, 0x0011_0a07), (36, 0x00dc_c7ba), (34, 0x003f_2b20)] {
             DwmSetWindowAttribute(hwnd, attr, &value, 4);

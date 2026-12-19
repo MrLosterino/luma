@@ -258,8 +258,10 @@ pub struct App {
     /// Einblend-Animationen: erstes und letztes Mal gesehen (Sekunden, egui-Zeit).
     /// Einblend-Animationen: Startzeit (egui-Zeit) und zuletzt gezeichnet in Bild Nr.
     anim: HashMap<egui::Id, (f64, u64)>,
-    /// Neue Fenstergröße und seit wann (gespeichert, wenn sie 1 s gleich bleibt).
-    pending_size: Option<([f32; 2], Instant)>,
+    /// Zuletzt gespeicherter Platz des Fensters.
+    window_place: Option<crate::window::Place>,
+    /// Neuer Platz und seit wann (gespeichert, wenn er 1 s gleich bleibt).
+    pending_place: Option<(crate::window::Place, Instant)>,
     /// Laufende Nummer des gezeichneten Bildes.
     frame: u64,
     last_page: Page,
@@ -343,7 +345,8 @@ impl App {
             close: Arc::new(AtomicBool::new(false)),
             auto_launch: Arc::new(AtomicBool::new(settings_auto_launch)),
             anim: HashMap::new(),
-            pending_size: None,
+            window_place: None,
+            pending_place: None,
             frame: 0,
             last_page: Page::Live,
             page_at: 0.0,
@@ -2124,34 +2127,24 @@ impl App {
         });
     }
 
-    /// Fenstergröße merken (erst wenn sie eine Sekunde gleich bleibt, damit Ziehen nicht ständig speichert).
-    fn remember_window_size(&mut self, ctx: &egui::Context) {
-        if self.screenshot.is_some() {
+    /// Platz und Größe des Fensters merken (erst wenn sie eine Sekunde gleich bleiben, damit Ziehen
+    /// nicht ständig speichert; beim Schließen sofort).
+    fn remember_window(&mut self, ctx: &egui::Context, closing: bool) {
+        let test = self.screenshot.is_some();
+        // minimiert: es gilt, wie es davor war
+        let Some(cur) = crate::window::current().or(self.pending_place.map(|p| p.0)) else { return };
+        if Some(cur) == self.window_place {
+            self.pending_place = None;
             return;
         }
-        let Some(r) = ctx.input(|i| i.viewport().inner_rect) else { return };
-        if ctx.input(|i| i.viewport().minimized.unwrap_or(false)) {
-            return;
-        }
-        let cur = [r.width().round(), r.height().round()];
-        if cur == self.settings.window_size || cur[0] < 200.0 {
-            self.pending_size = None;
-            return;
-        }
-        match self.pending_size {
-            Some((p, since)) if p == cur => {
-                if since.elapsed().as_secs_f32() >= 1.0 {
-                    self.settings.window_size = cur;
-                    self.settings.save();
-                    self.pending_size = None;
-                } else {
-                    ctx.request_repaint_after(std::time::Duration::from_millis(1100));
-                }
-            }
-            _ => {
-                self.pending_size = Some((cur, Instant::now()));
-                ctx.request_repaint_after(std::time::Duration::from_millis(1100));
-            }
+        let since = self.pending_place.filter(|(p, _)| *p == cur).map(|p| p.1);
+        if closing || since.is_some_and(|s| s.elapsed().as_secs_f32() >= 1.0) {
+            crate::window::save(&cur, test);
+            self.window_place = Some(cur);
+            self.pending_place = None;
+        } else {
+            self.pending_place = Some((cur, since.unwrap_or_else(Instant::now)));
+            ctx.request_repaint_after(std::time::Duration::from_millis(1100));
         }
     }
 
@@ -2436,10 +2429,15 @@ impl App {
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         self.draw(ui);
-        self.remember_window_size(ui.ctx());
+        let closing = ui.ctx().input(|i| i.viewport().close_requested());
+        self.remember_window(ui.ctx(), closing);
         // Sicherheitsnetz: Änderungen melden sich selbst (Monitor, Symbole);
         // ansonsten reicht ein Bild pro Sekunde (Uhrzeiten, Wartezeit).
         ui.ctx().request_repaint_after(std::time::Duration::from_millis(1000));
+    }
+
+    fn on_exit(&mut self) {
+        self.remember_window(&egui::Context::default(), true);
     }
 }
 

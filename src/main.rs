@@ -31,6 +31,7 @@ mod ui;
 mod uninstall;
 mod update;
 mod webbuilds;
+mod window;
 #[cfg(windows)]
 mod winproc;
 
@@ -217,13 +218,23 @@ fn main() {
         }
     }
     let options = eframe::NativeOptions { viewport, ..Default::default() };
+    let place = window::load(test_run);
 
     let _ = eframe::run_native(
         "LUMA",
         options,
         Box::new(move |cc| {
             #[cfg(windows)]
-            winproc::color_title_bar(&format!("LUMA {VERSION} – {TAGLINE}"));
+            if let Some(hwnd) = window::find(&format!("LUMA {VERSION} – {TAGLINE}")) {
+                winproc::color_title_bar(hwnd);
+                // Dort öffnen, wo LUMA zuletzt geschlossen wurde
+                if let Some(p) = &place {
+                    window::restore(hwnd, p);
+                    if p.maximized {
+                        cc.egui_ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(true));
+                    }
+                }
+            }
             let shared = Arc::new(Mutex::new(Shared::default()));
             let (tx, rx) = channel();
             let ctx = cc.egui_ctx.clone();
@@ -241,7 +252,7 @@ fn main() {
     );
 }
 
-/// Startgröße des Fensters: die zuletzt benutzte, sonst groß (1520 × 940), aber nie
+/// Startgröße ohne gemerkten Platz: die aus LUMA bis 3.9.0, sonst groß (1520 × 940), aber nie
 /// größer als der Bildschirm (Arbeitsbereich ohne Taskleiste, in Punkten).
 fn window_size(settings: &Settings, test: bool) -> [f32; 2] {
     let (sw, sh) = screen_points().unwrap_or((1920.0, 1040.0));

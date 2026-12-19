@@ -60,7 +60,7 @@ pub struct Settings {
     pub nav_meta_open: bool,
     /// Sprache der Oberfläche: "de" oder "en".
     pub language: String,
-    /// Zuletzt benutzte Fenstergröße (Breite, Höhe); 0 = Standard.
+    /// Fenstergröße aus LUMA bis 3.9.0; ab 3.9.1 steht sie mit dem Platz in `window.json`.
     pub window_size: [f32; 2],
     /// Update-Quelle: Ordner (z. B. geteilt), Web-Adresse oder Datei; leer = keine.
     pub update_source: String,

@@ -236,8 +236,12 @@ pub fn newest_version() -> Option<String> {
     Some(v)
 }
 
-/// Lädt die Daten (Netz, sonst Festplatten-Cache). Läuft im Hintergrund.
+/// Lädt die Daten. Läuft im Hintergrund. Was auf der Festplatte liegt, gilt sofort; erst danach wird
+/// nach der neuesten Version gefragt (eine langsame Leitung hält den Start so nicht auf).
 pub fn load_blocking() {
+    if let Some(v) = cached_version() {
+        load(Some(v));
+    }
     load(None);
 }
 
@@ -357,10 +361,12 @@ pub fn test_version(v: &str) {
 }
 
 fn cached_version() -> Option<String> {
+    // in der eingestellten Sprache (Deutsch liegt direkt im Versionsordner)
+    let file = if lang() == "de_DE" { PathBuf::from("champion.json") } else { PathBuf::from(lang()).join("champion.json") };
     let mut versions: Vec<String> = std::fs::read_dir(cache_dir())
         .ok()?
         .filter_map(|e| e.ok())
-        .filter(|e| e.path().join("champion.json").exists())
+        .filter(|e| e.path().join(&file).exists())
         .map(|e| e.file_name().to_string_lossy().to_string())
         .collect();
     versions.sort_by(|a, b| cmp_version(a, b));

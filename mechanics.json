@@ -2022,6 +2022,29 @@
       "value": "ReadyCheck, ChampSelect, GameStart, InProgress, Reconnect",
       "unit": "",
       "source": "freshen.rs playing(); League client phases"
+    },
+    {
+      "name": "window place and size remembered",
+      "group": "window",
+      "value": "x, y, width, height, maximised",
+      "unit": "",
+      "source": "window.rs; person asked for it"
+    },
+    {
+      "name": "save window place after rest",
+      "group": "window",
+      "value": 1,
+      "unit": "s",
+      "source": "ui.rs remember_window",
+      "estimated": true
+    },
+    {
+      "name": "title bar that must stay reachable",
+      "group": "window",
+      "value": "160 x 16",
+      "unit": "px",
+      "source": "window.rs fit(): GRAB_W, half of TITLE_H",
+      "estimated": true
     }
   ]
 }
